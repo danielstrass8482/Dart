@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "Dart Pro – Scoring App mit KI-Coach",
   "scripts": {
+    "test": "node tests/run.mjs",
+    "test:live": "node tests/run.mjs --live",
     "sync": "mkdir -p www/js www/css www/icons www/data www/assets/voice/george && cp index.html manifest.webmanifest www/ && cp -r js/. www/js/ && cp -r css/. www/css/ && cp -r icons/. www/icons/ && cp -r data/. www/data/ && cp -r assets/voice/george/. www/assets/voice/george/ && npx cap sync android",
     "open": "npx cap open android",
     "build": "mkdir -p www/js www/css www/icons www/data www/assets/voice/george && cp index.html manifest.webmanifest www/ && cp -r js/. www/js/ && cp -r css/. www/css/ && cp -r icons/. www/icons/ && cp -r data/. www/data/ && cp -r assets/voice/george/. www/assets/voice/george/ && npx cap sync android"

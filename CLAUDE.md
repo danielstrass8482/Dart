@@ -6,6 +6,23 @@ Deployed auf GitHub Pages: `https://danielstrass8482.github.io/Dart/`
 
 ---
 
+## Agent-Regeln (Automatik, seit 2026-11-30)
+- **Arbeitsumgebung:** Code wird nur noch auf dem Entwicklungsserver bearbeitet (Server-Details ausschließlich im privaten Ops-Repo, nie hier). Die Cloud Shell wird für Code nicht mehr genutzt — mit „(veraltet: Cloud Shell)“ markierte Hinweise unten gelten nur noch historisch.
+- **Tests vor jedem Commit:** `npm test` (alle Offline-Tests nacheinander, Chromium + WebKit, eigener Server; einzeln: `npm test -- --only=<name> --browser=webkit`). Grün oder Abweichung im Bericht erklären. Nie mehrere Browser parallel starten. Voller Lauf ≈ 35 min: im Hintergrund mit Logdatei starten und auf das Ende warten.
+- `npm run test:live` (echtes Firebase, Gastkonten) nur auf Auftrag; `stats-many-legs` (schreibt viele Daten) und `appcheck-gate` (schaltet Flags in `dart_config`) nur auf ausdrücklichen Auftrag mit `-- --with=<name>`.
+- **`SW_VERSION`** in `sw.js` bei jeder Änderung am App-Code (`index.html`, `js/`, `css/`, `data/`, `assets/`, `icons/`, `sw.js`) hochzählen; reine Doku-/Test-/Skript-Änderungen nicht.
+- **Web-Deploy = Push auf `main`** (GitHub Pages). Danach die ausgelieferte `SW_VERSION` prüfen.
+- **Functions** nur mit `firebase deploy --only functions:<name>`.
+- `storage.rules`, `firestore.rules`, Indexe, Bucket-CORS und Storage-Uploads nur auf ausdrücklichen Auftrag deployen/ändern.
+- **Nie** `firebase deploy` ohne `--only`, nie Firebase Hosting.
+- Keine Android-Builds, keine Signing-Dateien (nicht lesen, kopieren, erzeugen).
+- Keine Sprachclips erzeugen — ElevenLabs ist stillgelegt (Secret deaktiviert lassen, `gen-/repair-voice-*` nicht ausführen, kein Whisper installieren).
+- **Öffentliches Repo:** keine Secrets, uid, E-Mail-Adressen, IPs, Benutzernamen oder Serverpfade in Code, Commits, Aufgaben oder Berichten. Der Pre-Push-Secret-Scan wird nie mit `--no-verify` umgangen.
+- Google-Zugriff nur über das bereitgestellte Dienstkonto und nur auf `darttrainer-app-fed88`; kein anderes Projekt, keine IAM-Änderungen. Fehlt ein Recht: stoppen und die Rolle im Bericht nennen.
+- **Abnahme durch den Prüfer**; Rückfrage an Daniel nur bei echten Entscheidungen (Produkt, Kosten, Löschen von Nutzerdaten, Rechte/Regeln, Irreversibles).
+
+---
+
 ## Firebase Projekte
 - **Fuelofit:** `fitness-tracker-c6f97` — NICHT anfassen, anderes Produkt
 - **DartTrainer:** `darttrainer-app-fed88` — aktives Projekt (Migration läuft, s. MIGRATION.md)
@@ -141,7 +158,7 @@ service cloud.firestore {
 - Storage-Pakete: `node scripts/upload-voice-assets.js --bulk`; Android-Bundle (nur George): `npm run build`
 - **Aktualität nach Neugenerierung (seit 2026-11-24):** `index.json` enthält pro Clip einen Inhalts-Hash (`hashes`, SHA-1/10 hex, `writeVoiceIndex`/`clipHash` in `scripts/voice-format.js`). Identität eines Clips = (Stimme, Key, Hash): gebündelte Clips werden als `<key>.mp3?h=<hash>` geladen (neue Bytes = neue URL → weder HTTP-Cache/`force-cache` noch SW-Cache liefern die alte Version), IndexedDB-Kopien speichern ihren Hash und werden beim nächsten Abspielen einzeln ersetzt, Downloads werden beim Eintreffen gehasht. Index pro Sitzung einmal (`no-cache`, i. d. R. 304); Nicht-Standard-Stimmen lesen `dart_voice_pkg/<v>/index.json` (Upload-Skript lädt es NACH den Clips hoch, `--index-only` nur Index). Offline/ohne Index wird gespielt, was lokal liegt. Warm-up räumt veraltete SW-Einträge ab. Test: `node tests/voice-freshness.test.mjs` (eigener Server, Phasen: alt → veröffentlichen → Reload → neu, genau 1 Download je geändertem Clip, 0 für unveränderte, offline, ohne SW; gegen alten Code 13 Fehler)
 - Web/PWA: `sw.js` (`SW_VERSION` bei jedem Code-Deploy hochzählen) + `js/pwa.js` — Service Worker erst nach App-Start registriert, George-Clips danach im Hintergrund in den SW-Cache (offline nach erstem Besuch). In Capacitor nicht aktiv. Tests: `tests/offline-leg.test.mjs`, `tests/pwa-offline.test.mjs`, Messung: `tests/pwa-load.measure.mjs`
-- Installierbar via `manifest.webmanifest` (Icons `icons/icon-192.png`, `icon-512.png` = any+maskable, `apple-touch-icon.png`; Theme `#08080A`). Playwright ist devDependency (1.65.1 ↔ chromium-1255); Tests brauchen `python3 -m http.server 8973` im Repo-Root
+- Installierbar via `manifest.webmanifest` (Icons `icons/icon-192.png`, `icon-512.png` = any+maskable, `apple-touch-icon.png`; Theme `#08080A`). Playwright ist devDependency (1.65.1 ↔ chromium-1255); Tests laufen über `npm test` (startet den Server selbst; einzelne Datei direkt: `python3 -m http.server 8973` im Repo-Root)
 
 ### Live-TTS stillgelegt (2026-11-26)
 - ElevenLabs und die Function `dartTTS` (europe-west1) sind abgeschaltet: Function gelöscht (letzter Quelltext `functions/index.js` @ 83af0ea), Secret `ELEVENLABS_API_KEY` Versionen 1+2 **deaktiviert** (nicht zerstört), Storage-Cache `dart_voice_el/` gelöscht (512 Dateien, 16,35 MB) samt Storage-Rule, TTS-Anteil aus `budgetCheck`/`init-config.js` entfernt (`dart_usage` + Kill-Switch bleiben, schützen `dartCoach`/Feedback), ungenutzte Abhängigkeit `@google-cloud/text-to-speech` entfernt
@@ -301,7 +318,7 @@ Live unter: `https://danielstrass8482.github.io/Dart/`
 - **Finaler Release-Build 2026-11-25 10:28 UTC (auf Auftrag Daniel, mit „Player 1…8“-Ansage statt Namen):** `~/darttrainer-1.3.0-vc13.aab` (SHA-256 `a57695d17b50dc526386eec9c0970e1f76c0bed3d79d0973e017f962d9cc07eb`, 11.102.974 Bytes, Commit e3f293d), vc13 / 1.3.0, neuer Upload-Key B3:FF (signingReport + jarsigner/keytool geprüft), `clean bundleRelease` mit JDK 21 nach `npm ci` und frischem `www/`. Inhalt geprüft: Web-Dateien = Commit, 635 George-Clips hashgleich mit `index.json` (inkl. `el_co_7` `20d29d687f`, `el_slang_ton_forty_` `a20f568583`, `el_player_1…8`), keine Namens-Clips; die anderen 3 Stimmen sind nicht im AAB (kommen aus `dart_voice_pkg/`, dort bytegleich). bundletool liegt (flüchtig) in `/var/tmp/bundletool.jar`. Upload in die Play Console steht bei Daniel aus. Nächster Build: versionCode 14
 - **Veraltet (überschrieben 2026-11-25):** Build vom 2026-11-24, SHA-256 `52c043fb7a9f0a8c7641181b43dfb427e0d20ab900c19cf65a58ace5c4e0e0d5` (Commit 30a19ba, noch mit Namensansagen) — nicht hochladen; erster Build `35be9f94…` und `~/darttrainer-1.2.0-vc13.aab` (alter Key A3:56) waren bereits gelöscht
 - **(Erledigt 2026-11-24, s. o.) Festlegung Daniel, 2026-11-23:** Das bisher gebaute `~/darttrainer-1.2.0-vc13.aab` (alter Key) wird NICHT hochgeladen. Ab **2026-11-24 gilt der neue Upload-Key**. Der nächste Build bleibt **versionCode 13 / 1.2.0** (vc13 wurde nie hochgeladen), wird **erst nach Abschluss des Voice-QA-Auftrags** und **mit dem neuen Key** (`signing-new.properties`) gebaut und enthält alle bis dahin gemachten Änderungen (u. a. ggf. korrigierte George-Clips). Claude baut ihn nicht selbst — Build durch Daniel bzw. nur auf ausdrücklichen Auftrag
-- Android-SDK liegt auf dem flüchtigen Overlay `/var/tmp/android-sdk` (Symlink `~/android-sdk`, s. `android/local.properties`), Gradle-Cache in `/var/tmp/gradle-home` — /home ist nur 4,8 GB groß. Nach Cloud-Shell-Neustart neu installieren: cmdline-tools → `sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;34.0.0" platform-tools`
+- (veraltet: Cloud Shell) Android-SDK liegt auf dem flüchtigen Overlay `/var/tmp/android-sdk` (Symlink `~/android-sdk`, s. `android/local.properties`), Gradle-Cache in `/var/tmp/gradle-home` — /home ist nur 4,8 GB groß. Nach Cloud-Shell-Neustart neu installieren: cmdline-tools → `sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;34.0.0" platform-tools`
 - Build: `npm run build && cd android && JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 GRADLE_USER_HOME=/var/tmp/gradle-home ./gradlew --no-daemon bundleRelease` → `android/app/build/outputs/bundle/release/app-release.aab`
 - **Signatur (seit 2026-11-22 NICHT mehr im Repo):** `android/app/build.gradle` liest Keystore/Alias/Passwörter aus `android/signing.properties` (gitignored, Symlink) bzw. `DT_SIGNING_PROPERTIES=<pfad>` bzw. `DT_STORE_FILE`/`DT_STORE_PASSWORD`/`DT_KEY_ALIAS`/`DT_KEY_PASSWORD`. Ohne Quelle bricht `bundleRelease` mit klarer Meldung ab. Vorlage: `android/signing.properties.example`
   - Keys + Properties: `~/secure/darttrainer/` (Sicherung: `~/backups/signing-darttrainer/`) — zusätzlich offline sichern (Passwortmanager/USB)
@@ -324,7 +341,7 @@ Live unter: `https://danielstrass8482.github.io/Dart/`
 
 ### Cloud Functions
 ```bash
-cd ~/functions
+# im Repo-Root (früher: cd ~/functions, veraltet: Cloud Shell)
 firebase deploy --only functions:dartCoach
 ```
 
@@ -397,4 +414,4 @@ node scripts/init-config.js
 - Haseeb komplett neu (921), George 5 / Jerry 12 / Guy 9 Clips repariert; alle 4 Stimmen in `dart_voice_pkg/` bytegleich mit Repo (`scripts/verify-voice-upload.sh`). **George-Clips geändert** (`el_co_25` + 4 Namens-Clips, die es seit 2026-11-25 nicht mehr gibt)
 - Seit Wegfall der Namens-Clips (2026-11-25) noch auffällig: George/Haseeb `el_co_61` (Ziffernfolge), Guy `el_co_3`/`el_co_5` (lange Pausen) — alle inhaltlich korrekt
 - **Nachtrag 2026-11-24 (per Gehör bestätigt):** George `el_co_7` neu erzeugt (Text war korrekt, Take sprach eine Zahl statt „Triple One“); `el_slang_ton_forty_` in allen 4 Stimmen: Slang für 140 = „One hundred, and forty!“ (Key bleibt, `SLANG_KEY_OVERRIDE` in `js/audio.js`). Gezielt einzelne Clips: `repair-voice-clips.js --only=<keys> --force-regen`. Beide George-Clips gehören in den nächsten vc13-Build
-- Werkzeuge: `scripts/setup-voice-qa.sh` (nach Cloud-Shell-Neustart, /var/tmp wird gewischt), `check-voice-clips.js` (Cache `qa/.stt-cache.jsonl`, setzt nach Abbruch fort), `repair-voice-clips.js`, `gen-voice-assets.js --from-qa|--attempt|--upgrade-profile`, `upload-voice-assets.js --only`
+- (veraltet: Cloud Shell; keine Clip-Erzeugung mehr) Werkzeuge: `scripts/setup-voice-qa.sh` (nach Cloud-Shell-Neustart, /var/tmp wird gewischt; Basisordner per `DART_CACHE_DIR`), `check-voice-clips.js` (Cache `qa/.stt-cache.jsonl`, setzt nach Abbruch fort), `repair-voice-clips.js`, `gen-voice-assets.js --from-qa|--attempt|--upgrade-profile`, `upload-voice-assets.js --only`

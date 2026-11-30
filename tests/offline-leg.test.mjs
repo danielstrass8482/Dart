@@ -19,7 +19,7 @@ import { chromium as _chromium, webkit } from "playwright";
 // BROWSER=webkit runs the same test in the Safari engine (Chromium-only launch args are dropped).
 const chromium = process.env.BROWSER === "webkit" ? { launch: (o = {}) => webkit.launch({ ...o, args: undefined }) } : _chromium;
 
-const BASE = "http://localhost:8973";
+const BASE = process.env.BASE || "http://localhost:8973";
 const NAME_1 = "Daniel";
 const NAME_2 = "Zbigniewxyzunseen";
 

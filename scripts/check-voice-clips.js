@@ -36,6 +36,7 @@ const { spawn } = require("child_process");
 const { compare, RANK } = require("./voice-qa-compare");
 
 const ROOT = path.join(__dirname, "..");
+const CACHE_DIR = process.env.DART_CACHE_DIR || "/var/tmp"; // whisper-venv/, hf/
 const RESULTS_PATH = path.join(ROOT, "qa", "voice-qa.json");
 const REPORT_DIR = path.join(ROOT, "docs", "voice-qa");
 // Append-only transcript cache: one line per finished transcription, written
@@ -71,7 +72,8 @@ function entriesFor() {
 
 function sttPython() {
   if (process.env.VOICE_STT_PYTHON) return process.env.VOICE_STT_PYTHON;
-  return fs.existsSync("/var/tmp/whisper-venv/bin/python") ? "/var/tmp/whisper-venv/bin/python" : "python3";
+  const venv = path.join(CACHE_DIR, "whisper-venv", "bin", "python");
+  return fs.existsSync(venv) ? venv : "python3";
 }
 
 /** Runs voice-stt.py over jobs [{id,path}] with N parallel workers → Map id → {text,duration,error}. */
@@ -84,7 +86,7 @@ async function transcribe(jobs, model, workers, onProgress, onResult) {
   jobs.forEach((j, i) => chunks[i % workers].push(j));
   let done = 0;
   await Promise.all(chunks.map(chunk => new Promise((resolve, reject) => {
-    const env = { ...process.env, HF_HOME: process.env.HF_HOME || "/var/tmp/hf" };
+    const env = { ...process.env, HF_HOME: process.env.HF_HOME || path.join(CACHE_DIR, "hf") };
     const p = spawn(sttPython(), ["-I", path.join(__dirname, "voice-stt.py"), `--model=${model}`, `--threads=${threads}`], { env, stdio: ["pipe", "pipe", "pipe"] });
     let buf = "", errBuf = "";
     p.stdout.on("data", d => {
