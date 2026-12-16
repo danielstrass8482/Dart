@@ -235,7 +235,7 @@ service cloud.firestore {
 
 ## KI-Coach
 - **Text-Analyse:** `buildCoachPrompt()` → `callClaudeViaProxy()` → Cloud Function → Anthropic API
-- **Video-Analyse:** Frame-Extraktion aus Video (5 Frames) → Base64 → Claude Vision
+- **Video-Analyse:** Frame-Extraktion aus Video (5 Frames, max. 1024 px breit, nie hochskaliert, JPEG 0.8) → Base64 → Claude Vision. Der Griff ist ein eigener Analysepunkt in `buildVideoCoachPrompt()` und wird nur beurteilt, wenn Finger und Barrel erkennbar sind. Test (ohne API-Aufruf): `tests/video-coach-prompt.test.mjs`
 - **Rate-Limit:** `COACH_DAILY_LIMIT = 999` (Testbetrieb, vor Release auf 3 reduzieren)
 - **Speichern:** Analysen in `dart_coach_analyses` Collection, pro Spieler abrufbar
 - **Prompt:** Gesamtstatistiken + Trend (letzte 5 vs. vorherige 5) + Doppelfeld-Stats

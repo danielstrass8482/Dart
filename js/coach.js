@@ -439,6 +439,9 @@ export async function callCoach(prompt, outputEl, limitEl, btnEl){
   }
 }
 
+const FRAME_MAX_WIDTH=1024;
+const FRAME_JPEG_QUALITY=0.8;
+
 /**
  * Extracts N frames from a video element as base64 JPEG strings.
  * @param {HTMLVideoElement} videoEl
@@ -452,14 +455,15 @@ export async function extractVideoFrames(videoEl, numFrames=5){
     const duration=videoEl.duration;
     const frames=[];
     let extracted=0;
-    const scale=Math.min(1, 512/videoEl.videoWidth);
+    // Wide enough to judge the grip (fingers on the barrel); small videos are never upscaled.
+    const scale=Math.min(1, FRAME_MAX_WIDTH/videoEl.videoWidth);
     canvas.width=Math.round(videoEl.videoWidth*scale);
     canvas.height=Math.round(videoEl.videoHeight*scale);
     const times=Array.from({length:numFrames},(_,i)=>duration*(i/(numFrames-1||1))*0.95);
     function extractFrame(idx){ if(idx>=times.length){ resolve(frames); return; } videoEl.currentTime=times[idx]; }
     videoEl.addEventListener("seeked",function onSeeked(){
       ctx.drawImage(videoEl,0,0,canvas.width,canvas.height);
-      const dataUrl=canvas.toDataURL("image/jpeg",0.7);
+      const dataUrl=canvas.toDataURL("image/jpeg",FRAME_JPEG_QUALITY);
       frames.push(dataUrl.split(",")[1]);
       extracted++;
       if(extracted<times.length) extractFrame(extracted);
@@ -549,9 +553,20 @@ export function buildVideoCoachPrompt(numFrames, sessionStats, driftData=null){
       :`\n\nContext: The player just played ${typeof sessionStats==='string'?sessionStats:(sessionStats.mode||'')}${typeof sessionStats==='object'&&sessionStats.players?` with an average of ${sessionStats.players[0]?.avg3||'unknown'} points`:''}.`)
     :'';
 
-  const videoHint=de
-    ?'\n\nWenn Ellbogen-Position, Stand oder Followthrough im Video nicht eindeutig erkennbar sind: Füge am Ende hinzu: "Für eine genauere Analyse des [Ellbogens/Stands/Followthroughs] wäre ein Video von [vorne/der Seite/auf Hüfthöhe] hilfreich — lade gerne ein weiteres Video hoch." Nicht bei Fingerführung oder Timing.'
-    :'\n\nIf elbow position, stance, or follow-through are not clearly visible: Add at the end: "For a closer look at your [elbow/stance/follow-through], a video from [the front/the side/hip height] would help — feel free to upload another clip." Not for finger grip or timing.';
+  const gripPoint=de
+    ?'Griff (eigener Punkt): Anzahl und Platzierung der Finger am Barrel, Griffposition relativ zum Schwerpunkt des Darts (vorne/Mitte/hinten), sichtbare Griffspannung (verkrampfte oder abgespreizte Finger, weiße Knöchel), Dartwinkel bzw. Spitzenrichtung beim Zielen und ob der Griff vom Zielen bis zum Abwurf gleich bleibt'
+    :'Grip (separate point): number and placement of fingers on the barrel, grip position relative to the dart\'s centre of gravity (front/middle/back), visible grip tension (cramped or spread fingers, white knuckles), dart angle and tip direction while aiming, and whether the grip stays the same from aiming to release';
+
+  const gripRule=de
+    ?'REGEL FÜR DEN GRIFF (zwingend): Beurteile den Griff nur, wenn in mindestens einem Frame Finger UND Barrel klar erkennbar sind. Andernfalls schreibe zum Griff genau einen Satz: dass der Griff auf diesen Bildern nicht erkennbar ist. Dann keine Annahmen, keine Rückschlüsse aus Arm oder Flugbahn und keine allgemeinen Griff-Tipps, die wie Beobachtungen klingen. Auch bei erkennbarem Griff nur Merkmale nennen, die wirklich zu sehen sind, die übrigen weglassen; ob der Griff gleich bleibt, nur beurteilen, wenn er in mehreren Frames erkennbar ist. Die Verbesserungsempfehlung darf sich nur auf tatsächlich Beobachtetes stützen.'
+    :'GRIP RULE (mandatory): Judge the grip only if fingers AND barrel are clearly recognisable in at least one frame. Otherwise write exactly one sentence about the grip: that it is not recognisable in these images. In that case make no assumptions, draw no conclusions from the arm or the flight path, and give no generic grip tips presented as observations. Even when the grip is recognisable, mention only features that are really visible and leave out the others; judge whether the grip stays the same only if it is recognisable in several frames. The improvement recommendation must be based only on what was actually observed.';
+
+  const videoHint=(de
+    ?'\n\nWenn Ellbogen-Position, Stand oder Followthrough im Video nicht eindeutig erkennbar sind: Füge am Ende hinzu: "Für eine genauere Analyse des [Ellbogens/Stands/Followthroughs] wäre ein Video von [vorne/der Seite/auf Hüfthöhe] hilfreich — lade gerne ein weiteres Video hoch." Nicht beim Timing.'
+    :'\n\nIf elbow position, stance, or follow-through are not clearly visible: Add at the end: "For a closer look at your [elbow/stance/follow-through], a video from [the front/the side/hip height] would help — feel free to upload another clip." Not for timing.')
+    +(de
+    ?'\n\nWenn der Griff nicht erkennbar ist: Füge am Ende hinzu: "Um deinen Griff zu beurteilen, lade gerne einen kurzen Clip von der Seite auf Hand-/Schulterhöhe hoch, mit der Wurfhand nah und vollständig im Bild."'
+    :'\n\nIf the grip is not recognisable: Add at the end: "To judge your grip, please upload a short clip from the side at hand/shoulder height, with your throwing hand close to the camera and fully in frame."');
 
   return `${langInstruction}${driftBlock}
 
@@ -559,12 +574,15 @@ Du bist ein erfahrener Dart-Coach und analysierst die Wurftechnik eines Spielers
 
 Du siehst ${numFrames} Frames aus einem kurzen Video (chronologische Reihenfolge): Ausholbewegung → Abwurf → Followthrough.
 
-Analysiere in 5-6 Sätzen:
+Analysiere in insgesamt 6-8 Sätzen:
 1. Stand und Körperhaltung (Gleichgewicht, Gewichtsverteilung)
 2. Wurfarm (Ellbogen-Position, Winkel, Stabilität)
-3. Abwurf-Moment (Timing, Fingerführung soweit sichtbar)
-4. Followthrough (zeigt der Arm zum Ziel?)
-5. Wichtigste Verbesserungsempfehlung${sessionCtx}
+3. ${gripPoint}
+4. Abwurf-Moment (Timing, Handgelenk)
+5. Followthrough (zeigt der Arm zum Ziel?)
+6. Wichtigste Verbesserungsempfehlung${sessionCtx}
+
+${gripRule}
 
 Sei konkret und konstruktiv. Wenn etwas auf dem Video nicht klar erkennbar ist, sag das kurz.${videoHint}`;
 }
