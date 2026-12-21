@@ -140,8 +140,7 @@ service cloud.firestore {
 - `selectedPlayers` — ausgewählte Spieler für nächstes Spiel
 
 ### SVG Dartscheibe
-- ViewBox: `0 0 530 530`, CX=CY=265
-- Radien: bull=13, bull25=32, triIn=109, triOut=125, dblIn=186, dblOut=200
+- Maße: `js/board.js` (`CX`, `CY`, `R`) ist die Quelle — ViewBox `-5 -5 440 440`, CX=CY=210
 - `SECTORS` Array: `[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5]`
 - Touch-Events: `pointerup` (funktioniert auf iPad/Android)
 
@@ -204,6 +203,12 @@ service cloud.firestore {
 - Tablet lädt den Clip per `fetch` als Blob (Cross-Origin-`<video>` würde das Canvas sperren; Bucket-CORS nötig), löscht danach Datei + Dokument (auch bei Abbrechen), startet die Analyse
 - `extractVideoFrames` wartet auf Metadaten und ermittelt die Dauer bei MediaRecorder-WebM (`Infinity`)
 - Test: `tests/phone-video.test.mjs` (Firebase-SDK als Stubs, alles Externe geblockt)
+
+## Cricket-Screen (Layout seit 2026-12-21) — `js/cricket.js`, `css/game.css`
+- Querformat (≥ 768 px): wie X01 — Board links, rechts Tabelle, 3 Darts, Weiter-Button, Legende (Grid auf `#cricket`, `.game-body` = `display:contents`); Hochformat unverändert (Tabelle über dem Board)
+- Marks als SVG: `/`, `X`, X im Kreis (= zu); von allen geschlossene Zahl = Zeile grau + durchgestrichen (`tr.cr-dead`)
+- Bekannt (offen): Cricket-Undo stellt den Stand NACH der vorigen Aufnahme her (Snapshot wird erst in `advanceCricket` gezogen) — Spieler ist wieder dran, seine Marks/Punkte bleiben
+- Test: `npm test -- --only=cricket-layout` (`SHOTS=<dir>` für Screenshots)
 
 ## Spielmodi
 | Modus | Logik |

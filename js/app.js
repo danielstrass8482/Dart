@@ -78,7 +78,7 @@ import { COOP_DEFAULT, snapCheckoutable, coopLadder, coopSkipped, coopRangeError
 import { startX01, renderX01, handleX01Click, processX01Hit, advanceX01, handleLegWin, showWinner, handleBouncer, trackDoubleAttempt, getDoubleStatsForCoach, showTargetOverlay, showTargetFeedback, calcTargetDistance, afterUndoAnnouncements } from './x01.js?v=2';
 
 // ── Cricket ──────────────────────────────────────────────────────
-import { startCricket, renderCricket, handleCricketClick, advanceCricket, setCricketBoard } from './cricket.js';
+import { startCricket, renderCricket, handleCricketClick, advanceCricket, cancelCricketAdvance, setCricketBoard } from './cricket.js';
 
 // ── Party ────────────────────────────────────────────────────────
 import { startParty, renderParty, handlePartyClick, advanceParty, partyWin, setPartyBoard, isPartyMode, cancelPendingAdvance } from './party.js';
@@ -316,6 +316,7 @@ document.getElementById("bottom-bouncer").addEventListener("click", handleBounce
 document.getElementById("cr-next").addEventListener("click", advanceCricket);
 document.getElementById("cr-undo").addEventListener("click",()=>{
   if(state.cr.history.length===0) return;
+  cancelCricketAdvance();
   const last=state.cr.history.pop();
   state.cr.marks=last.marks; state.cr.points=last.points;
   state.cr.current=last.current; state.cr.round=last.round;

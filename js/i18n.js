@@ -201,6 +201,10 @@ export const translations = {
     // Spiel UI
     wuerfe: "WÜRFE",
     legende: "LEGENDE",
+    cr_mark_1: "1 Treffer",
+    cr_mark_2: "2 Treffer",
+    cr_mark_closed: "Geschlossen",
+    cr_mark_dead: "Bei allen zu",
     sub_stats: "STATISTIKEN",
     sub_analyse: "ANALYSE",
     lade_statistiken: "Lade Statistiken…",
@@ -816,6 +820,10 @@ export const translations = {
     // Spiel UI
     wuerfe: "THROWS",
     legende: "LEGEND",
+    cr_mark_1: "1 mark",
+    cr_mark_2: "2 marks",
+    cr_mark_closed: "Closed",
+    cr_mark_dead: "Closed by all",
     sub_stats: "STATISTICS",
     sub_analyse: "ANALYSIS",
     lade_statistiken: "Loading statistics…",
