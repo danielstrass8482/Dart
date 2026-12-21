@@ -8,6 +8,7 @@ import { loadCoachHistoryStats } from './coach.js';
 import { t } from './i18n.js?v=3';
 import { isPremium } from './premium.js';
 import { escapeHtml } from './util.js';
+import { renderTrendSection, renderMatchList, bindMatchList } from './legStats.js';
 
 export let statsSelectedPlayer = null;
 export let statsRange = 'all';
@@ -437,6 +438,11 @@ export async function loadAndRenderStats(){
       </div>`;
     }
 
+    // Darts-per-leg trend + per-match leg table (js/legStats.js), X01 only.
+    if(x01Games.length>0){
+      html+=`<div class="leg-stats" id="leg-stats">${renderTrendSection(x01Games,pid)}${renderMatchList(x01Games)}</div>`;
+    }
+
     if(crGames.length>0){
       html+=`<div class="stats-section-title" style="font-size:13px;color:var(--dart-text-sec)">CRICKET</div>`;
       html+=`<div class="stats-grid">
@@ -599,6 +605,7 @@ export async function loadAndRenderStats(){
     }
 
     box.innerHTML=html;
+    bindMatchList(document.getElementById("leg-stats"));
     window.refreshIcons?.();
     loadCoachHistoryStats(statsSelectedPlayer);
 

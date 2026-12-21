@@ -11,6 +11,7 @@ import { BOT_PERSONALITIES } from './bot.js';
 import { t } from './i18n.js?v=3';
 import { showAlert, showConfirm, showToast } from './modal.js';
 import { escapeHtml } from './util.js';
+import { newMatchId } from './legStats.js';
 
 let _onPlayerSelectionChanged = null;
 export function setPlayerSelectionHook(fn) { _onPlayerSelectionChanged = fn; }
@@ -257,6 +258,8 @@ export async function saveGameToFirebase(winnerIdx){
         // Only present in games saved from 2026-11-22 on — older docs can't
         // reconstruct it (scatter holds board taps only, no misses/bouncers).
         darts:legDarts(i),
+        // Finishing score of this leg (winner only, else null) — since 2026-12-21.
+        checkoutScore:state.x01.checkoutScores?.[i]?.length?state.x01.checkoutScores[i][state.x01.checkoutScores[i].length-1]:null,
         doubleStats:state.x01.doubleStats?.[i]||{},
         scatter, winner:i===winnerIdx};
     } else {
@@ -284,6 +287,14 @@ export async function saveGameToFirebase(winnerIdx){
     context: state.cfg.context||"casual",
     tournamentId: state.cfg.tournamentId||null,
     tournamentName: state.cfg.tournamentName||null,
+    // Since 2026-12-21: which legs belong to one match (js/legStats.js). Older
+    // docs have none and are grouped by players + time. setNumber only when
+    // sets are played (same rule as legStatsHistory labels).
+    ...(isX01 ? {
+      matchId: state.cfg.statsMatchId||(state.cfg.statsMatchId=newMatchId()),
+      legNumber: state.cfg.currentLeg||1,
+      setNumber: state.cfg.totalSets>1 ? (state.cfg.currentSet||1) : null
+    } : {}),
     ...(state.cfg.healthData ? {healthData: state.cfg.healthData} : {})
   };
   window.dartDB.saveGame(gameDoc)

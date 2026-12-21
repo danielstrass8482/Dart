@@ -12,6 +12,7 @@ import { t } from './i18n.js?v=3';
 import { escapeHtml, playerBadge } from './util.js';
 import { isPartyMode } from './party.js';
 import { createCoopState, coopOnCheckout, renderCoop, hideCoopUI, hideCoopResult } from './coop.js';
+import { renderLegTable, legRowsFromHistory } from './legStats.js';
 
 /**
  * Returns appropriate delay (ms) before announcing "requires" based on turn score.
@@ -889,6 +890,14 @@ function _renderWinnerLegView(legIdx, matchWinnerIdx){
   renderStatsSummary(sumEl,'winner',leg.label,buildPlayerStats(perPlayer,leg.winnerIdx),'winner-overlay');
 }
 
+/** Leg table of the finished match (js/legStats.js) — same numbers as the LEG n chips. */
+function _renderWinnerLegTable(){
+  const sumEl=document.getElementById('winner-summary');
+  if(!sumEl) return;
+  sumEl.innerHTML=`<div class="leg-stats" data-overlay-leg-table>${renderLegTable(legRowsFromHistory(state.cfg.legStatsHistory,state.cfg.players))}</div>`;
+  sumEl.style.display='block';
+}
+
 /** Builds the TOTAL / LEG 1 / LEG 2 ... chip row on the final match overlay (only when >1 leg was played). */
 function _buildLegSelector(matchWinnerIdx){
   const bar=document.getElementById("winner-leg-selector");
@@ -899,10 +908,19 @@ function _buildLegSelector(matchWinnerIdx){
   const chipStyle=active=>`padding:6px 14px;border-radius:20px;border:2px solid ${active?GOLD:'var(--dart-border)'};background:${active?'rgba(212,175,55,0.12)':'var(--dart-bg-card)'};cursor:pointer;font-size:11px;font-weight:700;letter-spacing:.5px;color:${active?GOLD:'var(--dart-text-sec)'}`;
   const chips=[{leg:'',label:'TOTAL'},...history.map((h,i)=>({leg:String(i),label:h.label.toUpperCase()}))];
   bar.style.display='flex';
-  bar.innerHTML=chips.map((c,ci)=>`<button type="button" class="winner-leg-chip" data-leg="${c.leg}" style="${chipStyle(ci===0)}">${escapeHtml(c.label)}</button>`).join('');
+  // The leg table sits next to the chips but is its own button class, so the
+  // chip row (TOTAL + one per leg) keeps its meaning for code/tests counting it.
+  bar.innerHTML=chips.map((c,ci)=>`<button type="button" class="winner-leg-chip" data-leg="${c.leg}" style="${chipStyle(ci===0)}">${escapeHtml(c.label)}</button>`).join('')
+    +`<button type="button" class="winner-leg-table-btn" style="${chipStyle(false)}">${escapeHtml(t('lt_tabelle_chip'))}</button>`;
+  const all=()=>bar.querySelectorAll('.winner-leg-chip,.winner-leg-table-btn');
+  bar.querySelector('.winner-leg-table-btn').addEventListener('click',e=>{
+    all().forEach(b=>b.setAttribute('style',chipStyle(false)));
+    e.currentTarget.setAttribute('style',chipStyle(true));
+    _renderWinnerLegTable();
+  });
   bar.querySelectorAll('.winner-leg-chip').forEach(btn=>{
     btn.addEventListener('click',()=>{
-      bar.querySelectorAll('.winner-leg-chip').forEach(b=>b.setAttribute('style',chipStyle(false)));
+      all().forEach(b=>b.setAttribute('style',chipStyle(false)));
       btn.setAttribute('style',chipStyle(true));
       const legIdx=btn.dataset.leg===''?null:parseInt(btn.dataset.leg);
       _renderWinnerLegView(legIdx, matchWinnerIdx);

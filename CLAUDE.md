@@ -272,6 +272,12 @@ service cloud.firestore {
 - Live-Nachweis gegen echte DB: `node tests/stats-filters.live.mjs` (Gast-Login, 1 Spieler + 6 Spiele seeden, alle 48 Kombinationen Spieler×Zeitraum×Modus über die echten Buttons, danach `deleteUserAccount()`); `BASE=http://localhost:8973` für lokal
 - Behoben 2026-11-22: Modus-Buttons tragen ebenfalls `.time-btn` → ein Modus-Klick setzte den Zeitraum still auf „Alles“ zurück (Handler jetzt nur `.time-btn[data-range]`)
 
+### Leg-Statistik: Darts-pro-Leg-Verlauf + Leg-Tabelle (seit 2026-12-21) — `js/legStats.js`
+- Statistik-Tab (X01, unter den 501/301-KPIs): pro Startwert (501/301 getrennt) für den gewählten Spieler Darts je **gewonnenem** Leg (Punkte) + Ø letzte 10 (Linie), Kacheln Gewonnene Legs / Bestes Leg / Ø letzte 10 / Ø gesamt; erst ab 3 Legs mit `darts`, sonst Hinweis; bei „Alle Spieler“ nur Hinweis. Legs ohne `players[].darts` (vor 2026-11-22) zählen nie mit, Anzahl wird genannt. Zeit-/Kontext-/Spielerfilter wie der Rest des Tabs
+- „MATCHES · LEG-TABELLE“: letzte 10 Matches, aufklappbar — je Leg Label, Sieger, pro Spieler Darts / Ø (`avg3`) / Checkout (Finish-Punkte · Treffer/Versuche). Match-Ende-Overlay: Button „LEG-TABELLE“ neben den TOTAL/LEG-n-Chips (eigene Klasse `.winner-leg-table-btn`, Chip-Zahl unverändert), Quelle `legStatsHistory`, gleiche Zeilenlogik
+- Neue Felder auf neuen X01-Docs (nur additiv, Rules unverändert): `matchId` (`state.cfg.statsMatchId`, NICHT `cfg.matchId` = Turnier-Match), `legNumber`, `setNumber` (nur bei Sets, sonst null — wie `legStatsHistory`-Label), `players[].checkoutScore` (Finish-Aufnahme des Siegers, sonst null). Ältere Docs: Gruppierung wie die Sessions (gleiche Spieler, < 4 h, zusätzlich gleicher Modus), Label „nach Zeit gruppiert“, Leg-Nummer nach Reihenfolge
+- Test: `npm test -- --only=leg-stats` (Fixtures alt/neu, 2 Matches mit 3 und 5 Legs inkl. Sets, Zeitfilter, Overlay == `legStatsHistory` == LEG-Chips == Docs-Pfad; `SHOTS=<dir>`)
+
 ### Darts pro Leg (seit 2026-11-22)
 - `state.x01.turnDarts[i]` = Darts je abgeschlossener Aufnahme (Bust: tatsächlich geworfene), `legDarts(i)` = Summe + laufende Aufnahme. Bouncer zählen (sind in `throws`), per Undo zurückgenommene Würfe nicht: alle Undo-Snapshots kommen aus `x01Snapshot()` (x01/Bouncer/Sprache/Bot)
 - Anzeige: 2 Spieler → Mittelspalte unter dem Leg-Stand („4:3 DARTS“, TOTAL zusätzlich „Ø/LEG“); Solo → Badge neben WINNER. Bewusst keine Tabellenzeile — so bleiben Board-Größe/-Position, Tabs und Chip-Leiste pixelgleich

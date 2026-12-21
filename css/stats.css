@@ -81,3 +81,26 @@
 
 /* ── Voice inputs dark theme ── */
 #voice-new-name, #voice-new-id { background: #08080A; color: var(--dart-text); }
+
+/* ── Leg statistics (js/legStats.js): darts-per-leg trend + leg table ── */
+.leg-stats .lt-trend { margin-bottom: 14px; }
+.leg-stats .lt-trend-head { font-family: 'Bebas Neue', sans-serif; font-size: 18px; letter-spacing: 1px; color: var(--dart-gold); margin: 4px 0 6px; }
+.leg-stats .lt-chart { display: block; width: 100%; max-width: 720px; height: auto; aspect-ratio: 600 / 170; background: #121216; border-radius: 12px; }
+.leg-stats .lt-legend { display: flex; gap: 16px; font-size: 11px; color: var(--dart-text-sec); margin: 6px 2px 0; }
+.leg-stats .lt-key-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #D4AF37; margin-right: 5px; vertical-align: middle; }
+.leg-stats .lt-key-line { display: inline-block; width: 16px; height: 2px; background: var(--dart-text); opacity: .8; margin-right: 5px; vertical-align: middle; }
+.leg-stats .lt-note { font-size: 11px; color: var(--dart-text-sec); margin: 6px 2px 0; line-height: 1.4; }
+.leg-stats .lt-empty { font-size: 13px; color: var(--dart-text-sec); padding: 10px 2px; }
+.leg-stats .lt-matches { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.leg-stats .lt-match-btn { width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--dart-border); background: var(--dart-bg-card); color: var(--dart-text); font-size: 13px; cursor: pointer; }
+.leg-stats .lt-match-btn[aria-expanded="true"] { border-color: var(--dart-gold); }
+.leg-stats .lt-legacy { font-size: 10px; color: var(--dart-text-muted); border: 1px solid var(--dart-border); border-radius: 99px; padding: 1px 6px; margin-left: 4px; }
+.leg-stats .lt-match-body { padding: 6px 0 4px; }
+.leg-stats .lt-wrap { overflow-x: auto; }
+.leg-stats .leg-table { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--dart-text); }
+.leg-stats .leg-table th { font-size: 10px; font-weight: 600; color: var(--dart-text-sec); padding: 4px 6px; text-align: center; white-space: nowrap; }
+.leg-stats .leg-table th.lt-pname { color: var(--dart-text); border-bottom: 1px solid var(--dart-divider); }
+.leg-stats .leg-table td { padding: 6px; text-align: center; border-top: 1px solid var(--dart-divider); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.leg-stats .leg-table td.lt-label, .leg-stats .leg-table td.lt-winner { text-align: left; }
+.leg-stats .leg-table td.lt-win { color: var(--dart-gold); font-weight: 700; }
+#winner-summary .leg-stats { padding: 4px 8px 12px; }
