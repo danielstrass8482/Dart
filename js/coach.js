@@ -261,7 +261,7 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
   }
 
   if(sessionStats && state.x01?.allThrows){
-    const pi=state.cfg?.players?.indexOf(sessionStats.players?.[0]?.name)??-1;
+    const pi=sessionStats.players?.[0]?.x01Idx??-1;
     if(pi>=0 && state.x01.allThrows[pi]?.length>=6){
       const throws=state.x01.allThrows[pi].filter(t=>!t.bouncer);
       const d1=throws.filter((_,j)=>j%3===0).map(t=>t.score);
@@ -296,7 +296,7 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
   }
 
   if(sessionStats){
-    const pi=state.cfg.players.indexOf(sessionStats.players?.[0]?.name);
+    const pi=sessionStats.players?.[0]?.x01Idx??-1;
     const ds=pi>=0?getDoubleStatsForCoach(pi):null;
     if(ds&&ds.length>0){
       lines.push("", de ? "=== DOPPELFELD-STATISTIK (aktuelle Session) ===" : "=== DOUBLE STATS (current session) ===");
@@ -313,7 +313,12 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
     lines.push(de
       ? `Modus: ${sessionStats.mode}, Runden: ${sessionStats.rounds}`
       : `Mode: ${sessionStats.mode}, Rounds: ${sessionStats.rounds}`);
-    sessionStats.players.forEach(p=>{ if(p.id===null) return; lines.push(`${p.name}: Ø ${p.avg3||0}, Best ${p.best3||0}, Checkout ${p.checkoutHit||0}/${p.checkoutAtt||0}${p.first9?`, First-9: ${p.first9}`:""}${p.winner?de?" → GEWONNEN":" → WON":""}`); });
+    sessionStats.players.forEach(p=>{
+      const won=p.winner?de?" → GEWONNEN":" → WON":"";
+      if(p.avg3===undefined){ // Cricket / party modes: no X01 figures
+        lines.push(`${p.name}${p.avgMarks!=null?`: Ø ${p.avgMarks} Marks/${de?"Aufnahme":"turn"}`:""}${won}`); return;
+      }
+      lines.push(`${p.name}: Ø ${p.avg3||0}, Best ${p.best3||0}, Checkout ${p.checkoutHit||0}/${p.checkoutAtt||0}${p.first9?`, First-9: ${p.first9}`:""}${won}`); });
   }
 
   if(healthData){
@@ -605,15 +610,20 @@ ${gripRule}
 Sei konkret und konstruktiv. Wenn etwas auf dem Video nicht klar erkennbar ist, sag das kurz.${videoHint}`;
 }
 
+let historyRequest=0; // only the newest selection may render
 /**
  * Loads and renders coach analysis history for winner overlay.
  * @param {string|null} pid player ID
  */
 export async function loadCoachHistory(pid){
-  if(!window.dartDB) return;
-  const analyses=await window.dartDB.loadCoachAnalyses(pid);
+  const request=++historyRequest;
   const wrap=document.getElementById("coach-history-wrap");
   const list=document.getElementById("coach-history-list");
+  if(wrap) wrap.style.display="none"; // never show the previous player's entries
+  // Without an id the query would return every player's analyses.
+  if(!window.dartDB||!pid) return;
+  const analyses=await window.dartDB.loadCoachAnalyses(pid);
+  if(request!==historyRequest) return;
   if(!wrap||!list||!analyses.length){ if(wrap) wrap.style.display="none"; return; }
   wrap.style.display="";
   list.innerHTML=analyses.map(a=>{
@@ -654,6 +664,7 @@ export async function loadCoachHistoryStats(pid){
     </div>`;
 }
 
+let analyseHistoryRequest=0;
 /**
  * Loads coach history for the analyse tab.
  * @param {string|null} pid
@@ -661,7 +672,10 @@ export async function loadCoachHistoryStats(pid){
 export async function loadCoachHistoryAnalyseTab(pid){
   const container = document.getElementById("coach-history-analyse-tab");
   if(!container || !window.dartDB || !pid) { if(container) container.innerHTML=""; return; }
+  const request = ++analyseHistoryRequest;
+  container.innerHTML="";
   const analyses = await window.dartDB.loadCoachAnalyses(pid);
+  if(request!==analyseHistoryRequest) return;
   if(!analyses.length){ container.innerHTML=""; return; }
   container.innerHTML=`
     <div style="font-family:'Bebas Neue',sans-serif;font-size:14px;letter-spacing:2px;color:var(--dart-text-muted);margin-bottom:8px;cursor:pointer"

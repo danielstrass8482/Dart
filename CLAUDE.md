@@ -245,6 +245,7 @@ service cloud.firestore {
 - **Video-Analyse:** Frame-Extraktion aus Video (5 Frames, max. 1024 px breit, nie hochskaliert, JPEG 0.8) → Base64 → Claude Vision. Der Griff ist ein eigener Analysepunkt in `buildVideoCoachPrompt()` und wird nur beurteilt, wenn Finger und Barrel erkennbar sind. Test (ohne API-Aufruf): `tests/video-coach-prompt.test.mjs`
 - **Rate-Limit:** `COACH_DAILY_LIMIT = 999` (Testbetrieb, vor Release auf 3 reduzieren)
 - **Speichern:** Analysen in `dart_coach_analyses` Collection, pro Spieler abrufbar
+- **Spielerauswahl (seit 2026-12-21, `js/coachPicker.js`):** Match- und Leg-Overlay, ab 2 Menschen; Spieler per Index in `cfg.players` (Namen dürfen doppelt sein, dann Badge P1/P2), Bots nie; Vorauswahl = Sieger, sonst erster Mensch. Während einer Analyse ist die Wahl gesperrt, ein Wechsel leert die Ausgabe und lädt die Historie neu. Spieler + Zahlen werden beim Klick festgehalten (auch Analyse-Tab). Cricket/Party nutzen nie X01-Zahlen. Test: `npm test -- --only=coach-picker`
 - **Prompt:** Gesamtstatistiken + Trend (letzte 5 vs. vorherige 5) + Doppelfeld-Stats
 
 ---

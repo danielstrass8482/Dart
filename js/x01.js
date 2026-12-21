@@ -918,7 +918,8 @@ function _buildLegSelector(matchWinnerIdx){
  * @param {string|null} legLabel  header label for leg screens (e.g. "LEG 2 WON!")
  */
 export function showWinner(name, round, isLeg=false, legLabel=null){
-  const winnerIdx=state.cfg.players.indexOf(name);
+  // By index, not by name: two players may share a name.
+  const winnerIdx=(state.cfg.mode==="Cricket"?state.cr.winner:isPartyMode(state.cfg.mode)?state.pg.winner:state.x01.winner)??state.cfg.players.indexOf(name);
   const sumEl=document.getElementById(isLeg?'leg-stats-summary':'winner-summary');
   const legSelectorBar=document.getElementById("winner-leg-selector");
 
@@ -955,10 +956,8 @@ export function showWinner(name, round, isLeg=false, legLabel=null){
     document.getElementById("tab-btn-match")?.classList.add("winner-tab-active");
     document.getElementById("tab-btn-analysis")?.classList.remove("winner-tab-active");
     if(window._updateCoachLimitDisplay) window._updateCoachLimitDisplay();
-    if(window._buildCoachPlayerSelector) window._buildCoachPlayerSelector();
+    if(window._buildCoachPlayerSelector) window._buildCoachPlayerSelector(winnerIdx);
     if(window._buildCoachLegSelector) window._buildCoachLegSelector();
-    const winnerPid=state.cfg.playerIds?.[winnerIdx]||null;
-    if(winnerPid && window._loadCoachHistory) window._loadCoachHistory(winnerPid);
   } else {
     // Always reopen a fresh leg-win overlay on its MATCH tab, and clear any
     // leftover analysis text from a previously-viewed leg so it doesn't look
@@ -967,8 +966,7 @@ export function showWinner(name, round, isLeg=false, legLabel=null){
     document.getElementById("leg-tab-analysis")?.classList.add("winner-tab-hidden");
     document.getElementById("tab-btn-leg-match")?.classList.add("winner-tab-active");
     document.getElementById("tab-btn-leg-analysis")?.classList.remove("winner-tab-active");
-    const legOutputEl=document.getElementById("coach-output-leg");
-    if(legOutputEl) legOutputEl.innerHTML="";
+    if(window._buildCoachLegPlayerSelector) window._buildCoachLegPlayerSelector(winnerIdx);
   }
 }
 
