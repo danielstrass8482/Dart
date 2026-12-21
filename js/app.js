@@ -12,6 +12,8 @@ import { escapeHtml } from './util.js';
 import { createCoachPicker } from './coachPicker.js';
 import { initPWA } from './pwa.js';
 import { recorderURL, isSessionVideoPath } from './videoSession.js';
+import { initCamera, cameraAfterUndo } from './camera.js';
+import { initCameraStats } from './camStats.js';
 
 // Sicherstellen dass window.t gesetzt ist (für inline onclick-Handler in HTML)
 window.t = t;
@@ -202,6 +204,8 @@ boardSVG.addEventListener("pointerup", (e)=>{
   }
 });
 boardSVGcr.addEventListener("pointerup", handleCricketClick);
+initCamera();
+initCameraStats();
 boardSVGparty.addEventListener("pointerup", handlePartyClick);
 
 // ── Audio unlock ──────────────────────────────────────────────────
@@ -293,6 +297,7 @@ document.getElementById("x01-back").addEventListener("click", guardedShowSetup);
 document.getElementById("x01-undo").addEventListener("click",()=>{
   if(state.x01.history.length===0) return;
   clearAudioQueue();
+  const camBefore=[...state.x01.throws];
   const last=state.x01.history.pop();
   state.x01.scores=[...last.scores]; state.x01.current=last.current; state.x01.round=last.round;
   state.x01.throws=[...last.throws]; state.x01.bust=last.bust;
@@ -308,6 +313,7 @@ document.getElementById("x01-undo").addEventListener("click",()=>{
   redrawAllHits(state.boardSVG,state.x01.historicThrows[state.x01.current],state.x01.throws);
   renderX01();
   afterUndoAnnouncements();
+  cameraAfterUndo(camBefore);
 });
 document.getElementById("lp-bouncer").addEventListener("click", handleBouncer);
 document.getElementById("bottom-bouncer").addEventListener("click", handleBouncer);

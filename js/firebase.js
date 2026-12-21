@@ -346,6 +346,52 @@ function initDartDB(){
     async getVideoSessionURL(path){
       return getDownloadURL(ref(storage,path));
     },
+    // ── Camera autoscoring (js/camera.js, js/cameraRemote.js) ────
+    // Session + temporary images: dart_video_sessions (as "Record with phone").
+    // Samples: dart_users/<uid>/camera_samples (owner rule), images in Storage
+    // dart_camera_samples/<uid>/<sessionId>/<id>.jpg (owner rule, storage.rules).
+    async createCameraSession(code, data){
+      await setDoc(doc(db,"dart_video_sessions",code), {...data, kind:"camera", code, ts:Date.now(), status:"waiting"});
+    },
+    async updateVideoSession(code, data){
+      return updateDoc(doc(db,"dart_video_sessions",code), data);
+    },
+    /** Session doc + the given temporary image docs. */
+    async deleteCameraSession(code, tempDocIds=[]){
+      await Promise.all(tempDocIds.map(id=>fsDeleteDoc(doc(db,"dart_video_sessions",id)).catch(()=>{})));
+      try{ await fsDeleteDoc(doc(db,"dart_video_sessions",code)); }catch(e){}
+    },
+    /** JPEG bytes of a temporary image doc (null if gone). */
+    async getCameraTempImage(docId){
+      const snap=await getDoc(doc(db,"dart_video_sessions",docId));
+      if(!snap.exists()) return null;
+      const d=snap.data();
+      return { bytes: d.img?.toUint8Array ? d.img.toUint8Array() : null, w:d.w, h:d.h, roi:d.roi||null, scale:d.scale||null };
+    },
+    async deleteCameraTempImage(docId){
+      try{ await fsDeleteDoc(doc(db,"dart_video_sessions",docId)); }catch(e){}
+    },
+    currentUid(){ return auth.currentUser?.uid||null; },
+    async uploadCameraImage(path, bytes){
+      await uploadBytes(ref(storage,path), new Blob([bytes],{type:"image/jpeg"}), {contentType:"image/jpeg"});
+    },
+    async saveCameraSample(id, data){
+      const uid=auth.currentUser?.uid;
+      if(!uid) throw new Error("not-authenticated");
+      await setDoc(doc(db,"dart_users",uid,"camera_samples",id), {...data, userId:uid});
+    },
+    async updateCameraSample(id, data){
+      const uid=auth.currentUser?.uid;
+      if(!uid) return;
+      await updateDoc(doc(db,"dart_users",uid,"camera_samples",id), data);
+    },
+    /** Newest samples first (accuracy view). */
+    async loadCameraSamples(max=3000){
+      const uid=auth.currentUser?.uid;
+      if(!uid) return [];
+      const snap=await getDocs(query(collection(db,"dart_users",uid,"camera_samples"), orderBy("ts","desc"), limit(max)));
+      return snap.docs.map(d=>({id:d.id,...d.data()}));
+    },
     // ── Tournaments ──────────────────────────────────────────────
     async saveTournament(data){
       if(data.id){
@@ -467,6 +513,12 @@ window.signOutUser = async function(){
   await auth.signOut();
 };
 
+/** Deletes every file below a Storage prefix (recursively). */
+async function deleteStorageTree(prefix){
+  const res=await listAll(ref(storage,prefix));
+  await Promise.all([...res.items.map(i=>deleteObject(i).catch(()=>{})), ...res.prefixes.map(p=>deleteStorageTree(p.fullPath))]);
+}
+
 window.deleteUserAccount = async function(){
   const user = auth.currentUser;
   if(!user) throw new Error('not-authenticated');
@@ -484,6 +536,12 @@ window.deleteUserAccount = async function(){
     games.forEach(d => dels.push(fsDeleteDoc(d.ref)));
     players.forEach(d => dels.push(fsDeleteDoc(d.ref)));
     analyses.forEach(d => dels.push(fsDeleteDoc(d.ref)));
+    // Camera autoscoring samples (metadata + images of the user's board).
+    try{
+      const cam=await getDocs(collection(db,"dart_users",uid,"camera_samples"));
+      cam.forEach(d=>dels.push(fsDeleteDoc(d.ref)));
+    }catch(e){}
+    dels.push(deleteStorageTree(`dart_camera_samples/${uid}`).catch(()=>{}));
     dels.push(fsDeleteDoc(doc(db,"dart_users",uid,"subscription","current")).catch(()=>{}));
     dels.push(fsDeleteDoc(doc(db,"dart_users",uid)).catch(()=>{}));
     dels.push(fsDeleteDoc(doc(db,"dart_config",`userprefs_${uid}`)).catch(()=>{}));

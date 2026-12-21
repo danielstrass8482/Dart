@@ -1,0 +1,70 @@
+/* camera.css — phone camera page (camera.html) + tablet camera UI (X01). */
+
+/* ── Phone page ─────────────────────────────────────────────────── */
+/* (html/body scrolling for the phone page is set in camera.html itself) */
+#cam-remote { max-width: 760px; margin: 0 auto; padding: 10px 12px 24px; color: var(--dart-text, #eee); font-family: 'Manrope', sans-serif; }
+.cam-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.cam-title { font-size: 16px; font-weight: 800; letter-spacing: .06em; color: var(--dart-gold, #D4AF37); }
+.cam-info { font-size: 12px; color: var(--dart-text-sec, #aaa); }
+.cam-step { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.cam-step[hidden], .cam-stage[hidden], #cam-loupe[hidden], .cam-banner[hidden] { display: none; }
+.cam-hints { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+.cam-sub { font-size: 14px; font-weight: 800; letter-spacing: .05em; }
+.cam-small { font-size: 12px; color: var(--dart-text-sec, #aaa); line-height: 1.4; }
+.cam-warn { color: var(--dart-warning, #f0b429); }
+.cam-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.cam-row .cam-btn { flex: 1 1 140px; }
+.cam-btn { min-height: 48px; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: #18181c; color: inherit; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.cam-btn-gold { background: var(--dart-gold, #D4AF37); color: #000; border-color: transparent; }
+.cam-btn:disabled { opacity: .45; }
+.cam-stage { position: relative; width: 100%; max-height: 62svh; margin: 0 auto; background: #000; border-radius: 8px; overflow: hidden; touch-action: none; }
+.cam-stage video, .cam-stage #cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cam-stage video { object-fit: fill; }
+#cam-loupe { position: absolute; width: 140px; height: 140px; border-radius: 50%; border: 2px solid var(--dart-gold, #D4AF37); pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.cam-banner { position: absolute; left: 0; right: 0; top: 0; padding: 10px; background: rgba(200,40,40,.92); color: #fff; font-weight: 800; font-size: 15px; text-align: center; }
+.cam-calib-row { display: flex; gap: 12px; align-items: flex-start; }
+.cam-mini-board { width: 110px; height: 110px; flex-shrink: 0; }
+.cam-test-board { width: 180px; height: 180px; }
+.cam-calib-point { font-size: 15px; font-weight: 800; margin-bottom: 6px; }
+.cam-lights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cam-lights li { display: grid; grid-template-columns: 16px 1fr auto; gap: 4px 8px; align-items: center; font-size: 13px; }
+.cam-lights .dot { width: 14px; height: 14px; border-radius: 50%; }
+.cam-lights .green .dot { background: #2ecc71; } .cam-lights .yellow .dot { background: #f1c40f; } .cam-lights .red .dot { background: #e74c3c; }
+.cam-lights .val { color: var(--dart-text-sec, #aaa); font-variant-numeric: tabular-nums; }
+.cam-lights .hint { grid-column: 2 / 4; font-size: 12px; color: var(--dart-warning, #f0b429); }
+.cam-lights .red .hint { color: #ff7b6b; }
+.cam-checkitem { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.cam-checkitem input { width: 22px; height: 22px; }
+.cam-test-list { margin: 0; padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+.cam-test-list button { margin-left: 6px; min-height: 32px; padding: 2px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: #222; color: inherit; font: inherit; }
+
+/* ── Tablet: X01 screen ─────────────────────────────────────────── */
+/* absolutely positioned inside .board-wrap → board size/position unchanged */
+.cam-toggle { position: absolute; top: 8px; right: 8px; z-index: 5; min-height: 40px; padding: 6px 12px; border-radius: 20px; border: 1px solid rgba(212,175,55,.35); background: rgba(8,8,10,.8); color: var(--dart-text-sec, #aaa); font: 800 13px 'Manrope', sans-serif; cursor: pointer; }
+.cam-toggle.on { color: #000; background: #4fd1c5; border-color: transparent; }
+.cam-toggle.paused { background: #e74c3c; color: #fff; }
+/* bottom-left corner: outside the scoring area, the fields under it stay tappable */
+.cam-suggest { position: absolute; left: 8px; bottom: 8px; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 14px; background: rgba(8,8,10,.92); border: 2px solid #4fd1c5; color: #fff; font: 800 20px 'Manrope', sans-serif; white-space: nowrap; }
+.cam-suggest[hidden] { display: none; }
+.cam-suggest .cam-conf { font-size: 12px; color: var(--dart-text-sec, #aaa); font-weight: 600; }
+.cam-suggest .cam-ok { min-width: 110px; min-height: 60px; border: 0; border-radius: 12px; background: #4fd1c5; color: #000; font: 900 24px 'Manrope', sans-serif; cursor: pointer; }
+.cam-suggest .cam-x { min-width: 48px; min-height: 60px; border: 1px solid rgba(255,255,255,.2); border-radius: 12px; background: #222; color: #fff; font: 800 20px 'Manrope', sans-serif; cursor: pointer; }
+.cam-suggest.paused { border-color: #e74c3c; font-size: 15px; }
+.lp-slot.cam-pending, .bottom-slot.cam-pending { color: #4fd1c5; font-style: italic; outline: 2px dashed #4fd1c5; outline-offset: -3px; }
+.cam-dialog-backdrop { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; }
+.cam-dialog-backdrop.visible { display: flex; }
+.cam-dialog { width: min(440px, 92vw); max-height: 90vh; overflow: auto; background: #111114; border: 1px solid rgba(212,175,55,.3); border-radius: 16px; padding: 18px; color: var(--dart-text, #eee); font-family: 'Manrope', sans-serif; display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.cam-dialog img { width: 180px; height: 180px; align-self: center; background: #fff; border-radius: 8px; }
+.cam-dialog .cam-code { font-size: 22px; font-weight: 900; letter-spacing: .2em; color: var(--dart-gold, #D4AF37); }
+.cam-dialog .cam-url { font-size: 11px; color: var(--dart-text-sec, #aaa); word-break: break-all; }
+.cam-dialog .cam-status { font-size: 14px; font-weight: 700; }
+.cam-dialog .cam-btn { min-height: 48px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: #1c1c20; color: inherit; font: 800 14px 'Manrope', sans-serif; cursor: pointer; }
+.cam-dialog .cam-btn-gold { background: var(--dart-gold, #D4AF37); color: #000; }
+.cam-dialog .cam-btn:disabled { opacity: .45; }
+
+/* ── Stats tab: accuracy ────────────────────────────────────────── */
+.cam-acc table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.cam-acc th, .cam-acc td { padding: 5px 4px; border-bottom: 1px solid rgba(255,255,255,.06); text-align: right; white-space: nowrap; }
+.cam-acc th:first-child, .cam-acc td:first-child { text-align: left; }
+.cam-acc tr.total td { font-weight: 800; color: var(--dart-gold, #D4AF37); }
+.cam-acc .cam-map { width: min(320px, 100%); aspect-ratio: 1; display: block; margin: 10px auto 0; }

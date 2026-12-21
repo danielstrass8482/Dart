@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="css/stats.css" />
 <link rel="stylesheet" href="css/overlays.css" />
 <link rel="stylesheet" href="css/coop.css" />
+<link rel="stylesheet" href="css/camera.css" />
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <script>
   const firebaseConfig = {
@@ -89,6 +90,24 @@ window.splashPromise = new Promise(function(resolve) {
     <div style="font-size:11px;color:var(--dart-text-muted);word-break:break-all;margin-bottom:8px" id="vidsession-url-display"></div>
     <div class="vidsession-status" id="vidsession-status"><i data-lucide="loader" style="width:14px;height:14px;stroke-width:2;vertical-align:middle"></i> Warte auf Handy…</div>
     <button onclick="cancelVideoSession()" style="margin-top:12px;padding:8px 24px;border-radius:8px;border:1px solid var(--dart-border-alt);background:var(--dart-bg-card);color:var(--dart-text-sec);cursor:pointer;font-size:13px" data-i18n="abbrechen">Abbrechen</button>
+  </div>
+</div>
+
+<!-- Camera autoscoring (js/camera.js; phone: camera.html) -->
+<div class="cam-dialog-backdrop" id="cam-backdrop">
+  <div class="cam-dialog">
+    <div style="font-family:'Bebas Neue',sans-serif;font-size:20px;letter-spacing:2px;color:var(--dart-gold)" data-i18n="cam_dialog_titel">KAMERA-ERKENNUNG</div>
+    <div id="cam-qr-wrap">
+      <div style="font-size:12px;color:var(--dart-text-sec);margin-bottom:8px" data-i18n="cam_dialog_hinweis">QR-Code mit dem Handy scannen. Handy fest montieren, auf dem Handy kalibrieren und den Aufbau prüfen.</div>
+      <img id="cam-qr" alt="QR Code" />
+      <div class="cam-code" id="cam-code"></div>
+      <div class="cam-url" id="cam-url"></div>
+    </div>
+    <div class="cam-status" id="cam-status"></div>
+    <div style="font-size:12px;color:var(--dart-text-sec)" id="cam-session-acc"></div>
+    <button class="cam-btn cam-btn-gold" id="btn-cam-onoff" data-i18n="cam_in_spiel_an">KAMERA IN DIESEM SPIEL NUTZEN</button>
+    <button class="cam-btn" id="btn-cam-disconnect" data-i18n="cam_trennen">KAMERA TRENNEN</button>
+    <button class="cam-btn" id="btn-cam-close" data-i18n="cam_schliessen">SCHLIESSEN</button>
   </div>
 </div>
 
@@ -447,6 +466,7 @@ window.splashPromise = new Promise(function(resolve) {
         <button class="time-btn" data-ctx="tournament"><i data-lucide="trophy" style="width:13px;height:13px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="turnier_filter">Turnier</span></button>
       </div>
       <div id="stats-content"><div class="stats-loading" data-i18n="lade_statistiken">Lade Statistiken…</div></div>
+      <div class="cam-acc" id="cam-accuracy"></div>
     </div>
     </div>
     <!-- Sub: ANALYSE -->
@@ -785,6 +805,13 @@ window.splashPromise = new Promise(function(resolve) {
     <!-- Board — takes all available space -->
     <div class="board-wrap">
       <svg id="board-svg" viewBox="36 36 458 458"></svg>
+      <!-- Camera autoscoring (js/camera.js): absolutely positioned, board layout unchanged -->
+      <button class="cam-toggle" id="cam-toggle" type="button">📷</button>
+      <div class="cam-suggest" id="cam-suggest" hidden>
+        <span><span id="cam-suggest-label"></span> <span class="cam-conf" id="cam-suggest-conf"></span></span>
+        <button class="cam-ok" id="cam-ok" type="button">OK</button>
+        <button class="cam-x" id="cam-x" type="button" aria-label="verwerfen">✕</button>
+      </div>
     </div>
 
     <!-- Landscape right panel -->

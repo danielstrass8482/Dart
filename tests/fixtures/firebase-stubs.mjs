@@ -32,12 +32,29 @@ export const firebaseStubs = (STORAGE) => ({
       if (r.error) throw new Error(r.error);
       return r.data;
     };
-    const snap = d => ({ exists: () => d != null, data: () => d });
+    // Bytes travel through the JSON bridge as {__bytes: base64} and are revived on read.
+    export class Bytes {
+      static fromUint8Array(u) { let bin = ""; for (let i = 0; i < u.length; i += 32768) bin += String.fromCharCode(...u.subarray(i, i + 32768)); return { __bytes: btoa(bin) }; }
+    }
+    const revive = v => {
+      if (Array.isArray(v)) return v.map(revive);
+      if (v && typeof v === "object") {
+        if (typeof v.__bytes === "string") { const b64 = v.__bytes; return { toUint8Array: () => Uint8Array.from(atob(b64), c => c.charCodeAt(0)) }; }
+        return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)]));
+      }
+      return v;
+    };
+    const snap = d => ({ exists: () => d != null, data: () => revive(d) });
     export const getFirestore = () => ({});
     export const doc = (db, ...p) => ({ path: p.join("/") });
     export const collection = doc, query = c => c, where = () => null, orderBy = () => null, limit = () => null, startAfter = () => null;
     export const getDoc = async r => snap(await call("get", r.path));
-    export const getDocs = async () => ({ docs: [], size: 0, empty: true, forEach() {} });
+    // backends that know "list" return [{id, data}] for a collection path; others → empty
+    export const getDocs = async q => {
+      const rows = window.__backend ? (await call("list", q.path).catch(() => null)) : null;
+      const docs = (Array.isArray(rows) ? rows : []).map(x => ({ id: x.id, ref: { path: q.path + "/" + x.id }, data: () => revive(x.data) }));
+      return { docs, size: docs.length, empty: !docs.length, forEach: f => docs.forEach(f) };
+    };
     export const addDoc = async (r, d) => { (window.__added ||= []).push({ path: r.path, data: d }); return { id: "x" }; };
     export const setDoc = (r, d) => call("set", r.path, d);
     export const updateDoc = (r, d) => call("update", r.path, d);

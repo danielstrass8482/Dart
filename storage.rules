@@ -28,6 +28,16 @@ service firebase.storage {
       allow write: if request.auth != null;
     }
 
+    // Camera autoscoring training images (js/camera.js): pictures of the
+    // owner's board, only the signed-in owner under their own uid. Written once
+    // (create), never overwritten; read/delete by the owner (account deletion).
+    match /dart_camera_samples/{userId}/{allPaths=**} {
+      allow read, delete: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg';
+    }
+
     // Video sessions — authenticated users only (session codes are random UUIDs)
     match /dart_video_sessions/{allPaths=**} {
       allow read, write: if request.auth != null;

@@ -19,6 +19,13 @@ import { renderLegTable, legRowsFromHistory, renderCricketLegTable, cricketRowsF
  * @param {number} turnScore
  * @returns {number}
  */
+/**
+ * Hooks for camera autoscoring (js/camera.js): onThrow(throwObj) after every
+ * dart entered through processX01Hit (board tap, camera OK, voice, bot),
+ * onTurnEnd() when a visit ends, onStart() when a leg starts.
+ */
+export const x01Hooks = { onThrow:null, onTurnEnd:null, onStart:null };
+
 export function requiresDelay(turnScore){
   if(turnScore===0) return 2000;
   if(turnScore===180) return 3000;
@@ -73,6 +80,7 @@ export async function startX01(starter=0){
   };
   hideCoopResult();
   clearHits(state.boardSVG);
+  try{ x01Hooks.onStart?.(); }catch(e){ console.warn("camera hook:", e); }
   disableBoard(state.boardSVG, true);
   renderX01();
   window.showScreen("x01");
@@ -232,8 +240,10 @@ export function renderX01(){
   // ── Throw slots ───────────────────────────────────────────────
   for(let i=0;i<3;i++){
     const t=state.x01.throws[i];
-    const lbl=t?t.label:"—";
-    const cls=t?(isBust&&i===state.x01.throws.length-1?"bust":t.bouncer?"bouncer":t.miss?"bust":"hit"):"";
+    // Camera suggestion waiting for OK (js/camera.js) → shown in the next free slot.
+    const camP=!t&&i===state.x01.throws.length&&state.camPending;
+    const lbl=t?t.label:camP?"📷 "+camP.label:"—";
+    const cls=t?(isBust&&i===state.x01.throws.length-1?"bust":t.bouncer?"bouncer":t.miss?"bust":"hit"):camP?"cam-pending":"";
     ["lp-slot-"+i,"bs-"+i].forEach(id=>{
       const el=document.getElementById(id);
       if(el){ el.textContent=lbl; el.className=(id.startsWith("lp")?"lp-slot":"bottom-slot")+(cls?" "+cls:""); }
@@ -335,6 +345,7 @@ export function processX01Hit(hit, svgX=null, svgY=null){
   state.x01.throws.push(throwObj);
   state.x01.allThrows[state.x01.current].push(throwObj);
   redrawAllHits(state.boardSVG, state.x01.historicThrows[state.x01.current], state.x01.throws);
+  try{ x01Hooks.onThrow?.(throwObj); }catch(e){ console.warn("camera hook:", e); }
   if(state.cfg.online && window._pushThrowToRoom) window._pushThrowToRoom(hit);
 
   if(hit.miss){
@@ -528,6 +539,7 @@ export function legDarts(i){
  */
 export function advanceX01(){
   const pi=state.x01.current;
+  try{ x01Hooks.onTurnEnd?.(); }catch(e){ console.warn("camera hook:", e); }
 
   state.x01.checkoutAttemptThisTurn=false;
 

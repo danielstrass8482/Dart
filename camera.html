@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#08080A" />
+<meta name="robots" content="noindex" />
+<title>DARTTRAINER · Kamera</title>
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="stylesheet" href="css/base.css" />
+<link rel="stylesheet" href="css/camera.css" />
+<style>html, body { height: auto; min-height: 100%; overflow: auto; }</style>
+<script>
+  // Same project config as index.html (tests/camera-flow.test.mjs compares them).
+  window.FIREBASE_CONFIG = {
+    apiKey: "AIzaSyBCBiLvh7z9qysDw5OPlExzYIGJXbxMP34",
+    authDomain: "darttrainer-app-fed88.firebaseapp.com",
+    projectId: "darttrainer-app-fed88",
+    storageBucket: "darttrainer-app-fed88.firebasestorage.app",
+    messagingSenderId: "875969093013",
+    appId: "1:875969093013:web:55414edcd3751c99cd2a9c",
+    measurementId: "G-BCWLM4KH1Q"
+  };
+  window.FIREBASE_APP_CHECK_RECAPTCHA_KEY = "6LfnvD0tAAAAAEfzemNMBrltF8P4aTleGbkLnG9d";
+</script>
+</head>
+<body>
+<!-- Phone side of camera autoscoring (js/cameraRemote.js). Like record.html:
+     no app shell, no login screen, no service worker registration. -->
+<main id="cam-remote">
+  <div class="cam-head">
+    <div class="cam-title" data-i18n="cam_titel">KAMERA-ERKENNUNG</div>
+    <div class="cam-info" id="cam-info"></div>
+  </div>
+
+  <!-- Step 1: setup hints -->
+  <section class="cam-step" id="step-start">
+    <ul class="cam-hints" id="cam-setup-hints"></ul>
+    <button class="cam-btn cam-btn-gold" id="btn-cam-start" data-i18n="cam_starten" disabled>📷 KAMERA STARTEN</button>
+  </section>
+
+  <!-- Live view (calibration / check / play) -->
+  <div class="cam-stage" id="cam-stage" hidden>
+    <video id="cam-video" muted autoplay playsinline></video>
+    <canvas id="cam-overlay"></canvas>
+    <canvas id="cam-loupe" width="140" height="140" hidden></canvas>
+    <div class="cam-banner" id="cam-banner" hidden></div>
+  </div>
+
+  <!-- Step 2: calibration -->
+  <section class="cam-step" id="step-calib" hidden>
+    <div class="cam-calib-row">
+      <svg id="cam-calib-svg" class="cam-mini-board" viewBox="-5 -5 440 440"></svg>
+      <div>
+        <div class="cam-calib-point" id="cam-calib-point"></div>
+        <div class="cam-small" data-i18n="cam_kalib_tipp">Tippen setzt den Punkt, Ziehen verschiebt ihn (Lupe). Gitter prüfen: Linien müssen auf den Drähten liegen.</div>
+        <div class="cam-small cam-warn" data-i18n="cam_board_leer">Board muss leer sein (keine Pfeile).</div>
+      </div>
+    </div>
+    <div class="cam-row">
+      <button class="cam-btn" id="btn-calib-reset" data-i18n="cam_kalib_reset">NEU SETZEN</button>
+      <button class="cam-btn cam-btn-gold" id="btn-calib-done" data-i18n="cam_kalib_fertig" disabled>FERTIG – AUFBAU PRÜFEN</button>
+    </div>
+  </section>
+
+  <!-- Step 3: setup check -->
+  <section class="cam-step" id="step-check" hidden>
+    <div class="cam-sub" data-i18n="cam_pruefen_titel">AUFBAU PRÜFEN</div>
+    <div class="cam-small" id="cam-check-status"></div>
+    <ul class="cam-lights" id="cam-lights"></ul>
+    <label class="cam-checkitem"><input type="checkbox" id="chk-flight" /> <span data-i18n="cam_check_flug">Handy hängt außerhalb der Flugbahn</span></label>
+    <label class="cam-checkitem"><input type="checkbox" id="chk-charge" /> <span data-i18n="cam_check_laden">Ladekabel ist angeschlossen</span> <span class="cam-small" id="cam-battery"></span></label>
+    <div class="cam-small" id="cam-check-verdict"></div>
+    <div class="cam-row">
+      <button class="cam-btn" id="btn-check-again" data-i18n="cam_erneut_pruefen">ERNEUT PRÜFEN</button>
+      <button class="cam-btn" id="btn-check-recalib" data-i18n="cam_neu_kalibrieren">NEU KALIBRIEREN</button>
+    </div>
+    <div class="cam-row">
+      <button class="cam-btn" id="btn-test-round" data-i18n="cam_testrunde" disabled>TESTRUNDE: 3 DARTS</button>
+      <button class="cam-btn cam-btn-gold" id="btn-play" data-i18n="cam_los" disabled>LOS GEHT'S</button>
+    </div>
+  </section>
+
+  <!-- Optional test round -->
+  <section class="cam-step" id="step-test" hidden>
+    <div class="cam-sub" data-i18n="cam_test_titel">TESTRUNDE</div>
+    <div class="cam-small" data-i18n="cam_test_hinweis">Wirf 3 Darts. Stimmt ein Vorschlag nicht, tippe auf die Scheibe, wo der Pfeil wirklich steckt.</div>
+    <div class="cam-calib-row">
+      <svg id="cam-test-svg" class="cam-mini-board cam-test-board" viewBox="-5 -5 440 440"></svg>
+      <ol class="cam-test-list" id="cam-test-list"></ol>
+    </div>
+    <div class="cam-small" id="cam-test-result"></div>
+    <div class="cam-row">
+      <button class="cam-btn" id="btn-test-back" data-i18n="cam_zurueck_pruefung">ZURÜCK ZUR PRÜFUNG</button>
+      <button class="cam-btn cam-btn-gold" id="btn-test-play" data-i18n="cam_los">LOS GEHT'S</button>
+    </div>
+  </section>
+
+  <!-- Step 4: play -->
+  <section class="cam-step" id="step-play" hidden>
+    <div class="cam-sub" id="cam-play-status"></div>
+    <div class="cam-small" id="cam-play-last"></div>
+    <div class="cam-small" id="cam-play-tablet"></div>
+    <div class="cam-small" id="cam-play-perf"></div>
+    <div class="cam-row">
+      <button class="cam-btn" id="btn-board-empty" data-i18n="cam_board_ist_leer">BOARD IST LEER</button>
+      <button class="cam-btn" id="btn-play-recalib" data-i18n="cam_neu_kalibrieren">NEU KALIBRIEREN</button>
+    </div>
+    <div class="cam-row">
+      <button class="cam-btn" id="btn-play-check" data-i18n="cam_pruefen_titel">AUFBAU PRÜFEN</button>
+    </div>
+  </section>
+</main>
+<script type="module" src="js/cameraRemote.js"></script>
+</body>
+</html>
