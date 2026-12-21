@@ -35,7 +35,8 @@ export function newSessionCode() {
 }
 export const SESSION_CODE_RE = /^[A-Z0-9]{16,40}$/;
 
-export const videoPath = (code, ext) => `dart_video_sessions/${code}.${ext}`;
+/** Storage path of a clip: inside the tablet owner's folder (storage.rules: only the owner reads/deletes). */
+export const videoPath = (ownerUid, code, ext) => `dart_video_sessions/${ownerUid}/${code}.${ext}`;
 
 /** True if `path` is the recording of exactly this session. */
-export const isSessionVideoPath = (code, path) => path === videoPath(code, "mp4") || path === videoPath(code, "webm");
+export const isSessionVideoPath = (ownerUid, code, path) => path === videoPath(ownerUid, code, "mp4") || path === videoPath(ownerUid, code, "webm");

@@ -38,21 +38,14 @@ service firebase.storage {
         && request.resource.contentType == 'image/jpeg';
     }
 
-    // Phone recorder clips: dart_video_sessions/<code>.<mp4|webm>. Only the two
-    // devices of the session (ownerUid / peerUid on the Firestore session doc
-    // dart_video_sessions/<code>, see firestore.rules) may read or write them.
-    match /dart_video_sessions/{file} {
-      function sid() { return file.split('[.]')[0]; }
-      function session() {
-        return firestore.get(/databases/(default)/documents/dart_video_sessions/$(sid()));
-      }
-      function member() {
-        return request.auth != null
-          && (session().data.ownerUid == request.auth.uid || session().data.peerUid == request.auth.uid);
-      }
-      allow read, delete: if member();
-      allow create, update: if member()
-        && request.time < session().data.createdAt + duration.value(12, 'h')
+    // Phone recorder clips: dart_video_sessions/<ownerUid>/<code>.<mp4|webm>.
+    // Only the tablet owner (the folder's uid) can read or delete a clip. The phone
+    // (a guest with another uid) may only CREATE a new video file there: never overwrite,
+    // size-limited. The session itself (who may join) is guarded in firestore.rules;
+    // Storage rules cannot read it (cross-service access would need an extra IAM role).
+    match /dart_video_sessions/{ownerUid}/{file} {
+      allow read, delete: if request.auth != null && request.auth.uid == ownerUid;
+      allow create: if request.auth != null && resource == null
         && request.resource.size < 200 * 1024 * 1024
         && request.resource.contentType.matches('video/.*');
     }

@@ -18,16 +18,16 @@ export function guard(docs, op, path, data, uid, now = Date.now()) {
   if (!uid) return "permission-denied";
   const name = m[1], DENY = "permission-denied";
   const isStorage = ["upload", "url", "remove"].includes(op);
+  if (isStorage) { // storage.rules: dart_video_sessions/<ownerUid>/<file>: owner reads/deletes, anyone signed in creates (new file, video, < 200 MB)
+    const [folder] = name.split("/");
+    if (op === "upload") return !name.includes("/") || !/^video\//.test(data?.type || "") ? DENY : null;
+    return folder === uid ? null : DENY;
+  }
   const isImage = !isStorage && name.includes("_i_");
-  const sid = isStorage ? name.split(".")[0] : isImage ? name.split("_i_")[0] : name;
+  const sid = isImage ? name.split("_i_")[0] : name;
   const sess = docs.get(`dart_video_sessions/${sid}`);
   const member = !!sess && (sess.ownerUid === uid || sess.peerUid === uid);
   const live = !!sess && now < sess.createdAt + EXPIRY_MS;
-  if (isStorage) {
-    if (!member) return DENY;
-    if (op === "upload") return live && /^video\//.test(data?.type || "") ? null : DENY;
-    return null;
-  }
   if (isImage) {
     if (!sess) return DENY;
     if (op === "set" || op === "update") return member && live && data?.code === sid ? null : DENY;

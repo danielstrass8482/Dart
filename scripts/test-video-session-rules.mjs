@@ -30,7 +30,6 @@ const seed = async (id, over = {}) => env.withSecurityRulesDisabled(async (c) =>
 const db = (uid) => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore();
 const stg = (uid) => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).storage();
 const S = (d, id = CODE) => fsx.doc(d, "dart_video_sessions", id);
-const clip = (s, id = CODE, ext = "mp4") => stx.ref(s, `dart_video_sessions/${id}.${ext}`);
 const bytes = new Uint8Array([1, 2, 3]);
 
 console.log("— create");
@@ -89,22 +88,23 @@ await t("expired: owner can still delete (cleanup)", fsx.deleteDoc(S(db("owner")
 await seed(CODE, { createdAt: fsx.Timestamp.fromMillis(Date.now() - 11 * H), peerUid: "phone" });
 await t("11 h old: still usable", fsx.updateDoc(S(db("phone")), { status: "x" }), true);
 
-console.log("— storage clips");
-await env.clearFirestore(); await env.clearStorage();
-await seed(CODE, { peerUid: "phone" });
+console.log("— storage clips (folder = tablet owner's uid)");
+await env.clearStorage();
 const meta = { contentType: "video/mp4" };
-await t("peer uploads clip", stx.uploadBytes(clip(stg("phone")), bytes, meta), true);
+const clip = (s, id = CODE, ext = "mp4", owner = "owner") => stx.ref(s, `dart_video_sessions/${owner}/${id}.${ext}`);
+await t("phone (other uid) creates a clip in the owner folder", stx.uploadBytes(clip(stg("phone")), bytes, meta), true);
 await t("owner downloads clip", stx.getDownloadURL(clip(stg("owner"))), true);
-await t("peer uploads webm", stx.uploadBytes(clip(stg("phone"), CODE, "webm"), bytes, { contentType: "video/webm" }), true);
+await t("phone creates webm", stx.uploadBytes(clip(stg("phone"), CODE, "webm"), bytes, { contentType: "video/webm" }), true);
 await t("third user cannot download", stx.getDownloadURL(clip(stg("evil"))), false);
-await t("third user cannot upload/overwrite", stx.uploadBytes(clip(stg("evil")), bytes, meta), false);
+await t("the uploading phone cannot download it back either", stx.getDownloadURL(clip(stg("phone"))), false);
+await t("third user cannot overwrite an existing clip", stx.uploadBytes(clip(stg("evil")), bytes, meta), false);
 await t("third user cannot delete", stx.deleteObject(clip(stg("evil"))), false);
 await t("unauthenticated cannot download", stx.getDownloadURL(clip(stg(null))), false);
-await t("upload for a non-existing session denied", stx.uploadBytes(clip(stg("phone"), CODE2), bytes, meta), false);
-await t("non-video content type denied", stx.uploadBytes(clip(stg("phone"), CODE, "mp4"), bytes, { contentType: "text/html" }), false);
+await t("unauthenticated cannot upload", stx.uploadBytes(clip(stg(null), CODE2), bytes, meta), false);
+await t("non-video content type denied", stx.uploadBytes(clip(stg("phone"), CODE2), bytes, { contentType: "text/html" }), false);
+await t("legacy flat path dart_video_sessions/<code>.mp4 denied", stx.uploadBytes(stx.ref(stg("phone"), `dart_video_sessions/${CODE2}.mp4`), bytes, meta), false);
 await t("owner deletes clip", stx.deleteObject(clip(stg("owner"))), true);
-await seed(CODE, { peerUid: "phone", createdAt: fsx.Timestamp.fromMillis(Date.now() - 13 * H) });
-await t("expired: phone cannot upload", stx.uploadBytes(clip(stg("phone")), bytes, meta), false);
+await t("owner deletes webm clip", stx.deleteObject(clip(stg("owner"), CODE, "webm")), true);
 
 await env.cleanup();
 console.log(bad ? `\n${bad} FAILED` : "\nvideo-session rules: all passed");

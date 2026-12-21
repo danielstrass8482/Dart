@@ -128,12 +128,12 @@ async function send() {
   try {
     await connect();
     const { type, ext } = videoFormat(blob.type);
-    const path = videoPath(code, ext);
     const session = doc(db, "dart_video_sessions", code);
     // Cancelled on the tablet meanwhile: don't leave an orphaned clip in Storage.
     // (rules: a deleted session reads as permission-denied)
     const stillThere = await withTimeout(getDoc(session)).then((d) => d.exists(), (e) => (["permission-denied", "not-found"].includes(e.code) ? false : Promise.reject(e)));
     if (!stillThere) throw new Error(t("vr_session_unbekannt"));
+    const path = videoPath((await withTimeout(getDoc(session))).data().ownerUid, code, ext); // the tablet owner's folder
     await withTimeout(uploadBytes(ref(storage, path), blob, { contentType: type }));
     await withTimeout(updateDoc(session, { status: "ready", videoPath: path }));
     status.textContent = t("upload_fertig"); sendBtn.textContent = t("video_gesendet");

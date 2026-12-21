@@ -1427,7 +1427,7 @@ async function startVideoHostSession(analyzeCb){
   _videoSessionUnsubscribe=window.dartDB.watchVideoSession(code, async(data)=>{
     if(_videoSessionCode!==code||receiving) return;
     if(data.status==="connected") setVideoSessionStatus(t('handy_verbunden'), true);
-    if(data.status!=="ready"||!isSessionVideoPath(code, data.videoPath)) return;
+    if(data.status!=="ready"||!isSessionVideoPath(window.dartDB.currentUid(), code, data.videoPath)) return;
     receiving=true;
     setVideoSessionStatus(t('video_wird_empfangen'), true);
     let blob=null;

@@ -173,7 +173,7 @@ async function roundTrip(browser, { name, target, expectExt, init, phoneUser = n
   const stored = [...files.entries()][0];
   // The tablet may already have cleaned up — then the upload is checked below via the preview.
   if (stored) {
-    check(stored[0] === `dart_video_sessions/${code}.${expectExt}` && stored[1].type === `video/${expectExt}`, `${name}: stored as .${expectExt} with matching content type (${stored[0]}, ${stored[1].type})`);
+    check(stored[0] === `dart_video_sessions/${TABLET_USER.uid}/${code}.${expectExt}` && stored[1].type === `video/${expectExt}`, `${name}: stored as .${expectExt} with matching content type (${stored[0]}, ${stored[1].type})`);
   }
 
   await tablet.waitForFunction((id) => document.getElementById(id).textContent.includes("STUB-ANALYSE"), target.output, { timeout: 30000 });
@@ -223,9 +223,9 @@ try {
 
   // Download fails → message on the tablet; cancel removes the session.
   const { code } = await openSession(tablet, TARGETS.analyse);
-  files.set(`dart_video_sessions/${code}.mp4`, { b64: "AAAA", type: "video/mp4" });
+  files.set(`dart_video_sessions/owner/${code}.mp4`, { b64: "AAAA", type: "video/mp4" });
   flags.failDownload = 1;
-  docs.set(`dart_video_sessions/${code}`, { ...docs.get(`dart_video_sessions/${code}`), status: "ready", videoPath: `dart_video_sessions/${code}.mp4` });
+  docs.set(`dart_video_sessions/${code}`, { ...docs.get(`dart_video_sessions/${code}`), status: "ready", videoPath: `dart_video_sessions/owner/${code}.mp4` });
   await tablet.waitForFunction(() => document.getElementById("vidsession-status").textContent.includes("nicht geladen"));
   check(true, "tablet reports a failed download");
   await tablet.click("#vidsession-backdrop button");
@@ -268,8 +268,9 @@ try {
   const imgPath = `${accPath}_i_1-1`;
   check(srv("get", accPath, null, "intruder").error && srv("update", accPath, { status: "x" }, "intruder").error && srv("delete", accPath, null, "intruder").error, "third user: session doc read/write/delete denied");
   check(srv("set", imgPath, { code: acc.code, ts: 1 }, "intruder").error && !srv("set", imgPath, { code: acc.code, ts: 1 }, "guest").error && srv("get", imgPath, null, "intruder").error && !srv("get", imgPath, null, "owner").error, "temporary image docs: only participants");
-  check(srv("upload", `${accPath}.mp4`, { type: "video/mp4" }, "intruder").error && srv("url", `${accPath}.mp4`, null, "intruder").error && !srv("upload", `${accPath}.mp4`, { type: "video/mp4" }, "guest").error, "clip: third user denied upload and download, phone may upload");
-  files.delete(`${accPath}.mp4`); docs.delete(imgPath);
+  const clipPath = `dart_video_sessions/owner/${acc.code}.mp4`;
+  check(!srv("upload", clipPath, { type: "video/mp4" }, "guest").error && srv("url", clipPath, null, "intruder").error && !srv("url", clipPath, null, "owner").error && srv("remove", clipPath, null, "intruder").error, "clip: phone uploads into the owner folder, third user cannot download/delete, owner can");
+  files.delete(clipPath); docs.delete(imgPath);
   await aCtx.close(); await evilCtx.close();
   await tablet.click("#vidsession-backdrop button");
   await tablet.waitForTimeout(300);

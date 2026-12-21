@@ -345,7 +345,7 @@ function initDartDB(){
     },
     /** Removes the session doc and whatever the phone uploaded for it. */
     async deleteVideoSession(code){
-      await Promise.all(["mp4","webm"].map(ext=>deleteObject(ref(storage,videoPath(code,ext))).catch(()=>{})));
+      await Promise.all(["mp4","webm"].map(ext=>deleteObject(ref(storage,videoPath(auth.currentUser?.uid,code,ext))).catch(()=>{})));
       try{ await fsDeleteDoc(doc(db,"dart_video_sessions",code)); }catch(e){}
     },
     /** Download URL of a session's clip (.mp4 or .webm, as stored by the phone). */
