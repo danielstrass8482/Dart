@@ -271,7 +271,7 @@ export async function saveGameToFirebase(winnerIdx){
         cricketClosed:state.cr.closedOrder?.[i]||[],
         cricketFirstClosed:state.cr.firstClosed?.[i]||null,
         cricketRounds:state.cr.round,
-        durationSec:Math.round((Date.now()-state.cr.startTime)/1000)
+        durationSec:state.cr.durationSec??Math.round((Date.now()-state.cr.startTime)/1000)
       };
     }
   });
@@ -288,13 +288,12 @@ export async function saveGameToFirebase(winnerIdx){
     tournamentId: state.cfg.tournamentId||null,
     tournamentName: state.cfg.tournamentName||null,
     // Since 2026-12-21: which legs belong to one match (js/legStats.js). Older
-    // docs have none and are grouped by players + time. setNumber only when
-    // sets are played (same rule as legStatsHistory labels).
-    ...(isX01 ? {
-      matchId: state.cfg.statsMatchId||(state.cfg.statsMatchId=newMatchId()),
-      legNumber: state.cfg.currentLeg||1,
-      setNumber: state.cfg.totalSets>1 ? (state.cfg.currentSet||1) : null
-    } : {}),
+    // docs have none: X01 is grouped by players + time, an old Cricket doc is a
+    // 1-leg match. setNumber only when sets are played (same rule as
+    // legStatsHistory labels; Cricket has no sets → null).
+    matchId: state.cfg.statsMatchId||(state.cfg.statsMatchId=newMatchId()),
+    legNumber: state.cfg.currentLeg||1,
+    setNumber: isX01&&state.cfg.totalSets>1 ? (state.cfg.currentSet||1) : null,
     ...(state.cfg.healthData ? {healthData: state.cfg.healthData} : {})
   };
   window.dartDB.saveGame(gameDoc)

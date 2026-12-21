@@ -216,3 +216,12 @@
 .health-modal-btns button { flex:1;padding:12px;border-radius:10px;border:none;font-size:14px;font-weight:700;cursor:pointer; }
 .health-skip-btn { background:var(--dart-bg-chip);color:var(--dart-text-sec); }
 .health-save-btn { background:var(--dart-gold);color:var(--dart-bg-card); }
+
+/* Cricket result panel (leg overlay + match overlay TOTAL / LEG n), js/x01.js _renderCricketSummary */
+.cr-summary { max-width: 560px; margin: 0 auto; text-align: center; }
+.cr-summary .tv-leg-label { font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 3px; color: var(--dart-gold); margin-bottom: 4px; }
+.cr-summary .cr-sum-winner { font-family: 'Bebas Neue', sans-serif; font-size: 34px; color: var(--dart-text); line-height: 1.1; }
+.cr-summary .cr-sum-legs { font-size: 13px; color: var(--dart-text-sec); margin: 2px 0 10px; letter-spacing: 1px; }
+.cr-summary .leg-table { font-size: 15px; }
+.cr-summary .leg-table td { padding: 7px 8px; }
+.cr-summary .leg-table td.lt-label { text-align: left; color: var(--dart-text-sec); font-size: 12px; letter-spacing: 1px; }

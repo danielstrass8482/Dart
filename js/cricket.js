@@ -24,14 +24,19 @@ export function cancelCricketAdvance(){ clearTimeout(advanceTimer); advanceTimer
 export function setCricketBoard(svgEl){ boardSVGcr = svgEl; }
 
 /**
- * Starts a new Cricket game.
+ * Starts a new Cricket leg (one leg = one game = one dart_games doc).
+ * @param {number} starter index of the player who throws first in this leg
  */
-export function startCricket(){
+export function startCricket(starter=0){
   cancelCricketAdvance();
+  if(!state.cfg.legWins) state.cfg.legWins=state.cfg.players.map(()=>0);
+  if(!state.cfg.legStatsHistory) state.cfg.legStatsHistory=[];
+  state.cfg.currentLegStarter=starter;
   state.cr={
     marks: state.cfg.players.map(()=>Object.fromEntries(CRICKET_TARGETS.map(t=>[t,0]))),
     points: state.cfg.players.map(()=>0),
-    current: 0,
+    current: starter,
+    starter,
     round: 1,
     throws: [],
     historicThrows: state.cfg.players.map(()=>[]),
@@ -76,7 +81,9 @@ export function renderCricketTable(){
   const players=state.cfg.players;
   const cur=state.cr.current;
   let html=`<thead><tr><th class="target-col">ZIEL</th>`;
-  players.forEach((p,i)=>{ html+=`<th class="${i===cur?"active-player":""}"><span class="cr-name">${escapeHtml(p)}</span></th>`; });
+  // Multi-leg match: won legs as dots before the name (same as X01).
+  const legDots=i=>state.cfg.totalLegs>1?`<span class="cr-legs" data-leg-wins="${state.cfg.legWins?.[i]||0}">${"▪".repeat(state.cfg.legWins?.[i]||0)}${"▫".repeat(Math.max(0,(state.cfg.legsToWin||1)-(state.cfg.legWins?.[i]||0)))}</span> `:"";
+  players.forEach((p,i)=>{ html+=`<th class="${i===cur?"active-player":""}">${legDots(i)}<span class="cr-name">${escapeHtml(p)}</span></th>`; });
   html+=`</tr></thead><tbody>`;
   CRICKET_TARGETS.forEach(target=>{
     // closed by everybody: nobody can score on it any more
@@ -109,7 +116,8 @@ function renderCricketLegend(){
 export function renderCricket(){
   renderCricketTable();
   renderCricketLegend();
-  document.getElementById("cr-title").textContent=`Cricket · ${t('runde')} ${state.cr.round}`;
+  const legInfo=state.cfg.totalLegs>1?` · Leg ${state.cfg.currentLeg||1}/${state.cfg.totalLegs}`:"";
+  document.getElementById("cr-title").textContent=`Cricket${legInfo} · ${t('runde')} ${state.cr.round}`;
   for(let i=0;i<3;i++){
     const slot=document.getElementById(`cr-slot-${i}`);
     const t=state.cr.throws[i];
@@ -181,13 +189,14 @@ export function handleCricketClick(e){
     if(!allClosed) state.cr.points[state.cr.current]+=overflow*num;
   }
 
-  state.cr.throws.push(throwObj);
+  // Closing marks of this dart, counted when it lands (same as totalMarks) —
+  // advanceCricket sums them per visit (cricketAvgMarks / MPR).
+  state.cr.throws.push({...throwObj,mk:actualMarks});
   const allClosed=CRICKET_TARGETS.every(t=>state.cr.marks[state.cr.current][t]>=3);
   const maxPts=Math.max(...state.cr.points);
   if(allClosed&&state.cr.points[state.cr.current]>=maxPts){
     state.cr.winner=state.cr.current;
-    if(window._saveGameToFirebase) window._saveGameToFirebase(state.cr.current);
-    if(window._showWinner) window._showWinner(state.cfg.players[state.cr.current],state.cr.round);
+    handleCricketLegWin(state.cr.current);
   }
 
   renderCricket();
@@ -198,12 +207,10 @@ export function handleCricketClick(e){
 export function advanceCricket(){
   cancelCricketAdvance();
   const pi=state.cr.current;
-  const turnMarks=state.cr.throws.filter(t=>!t.miss).reduce((s,t)=>{
-    const cs=getCricketHit(t.label);
-    if(!cs||!CRICKET_TARGETS.includes(cs.num)) return s;
-    const prev=state.cr.marks[pi][cs.num]-cs.count;
-    return s+Math.min(cs.count,Math.max(0,3-Math.max(0,prev)));
-  },0);
+  // Until 2026-12-21 this was recomputed from the marks after the whole visit,
+  // which undercounted a number hit twice in one visit (T20 T20 from 0 → 0
+  // instead of 3). Now the marks counted per dart (mk) are summed.
+  const turnMarks=state.cr.throws.reduce((s,t)=>s+(t.mk||0),0);
   state.cr.turnScores[pi].push(turnMarks);
   state.cr.totalThrows[pi]+=state.cr.throws.filter(t=>!t.miss).length;
   state.cr.history.push({marks:state.cr.marks.map(m=>({...m})),points:[...state.cr.points],current:pi,round:state.cr.round,throwCount:state.cr.throws.length,historicLens:state.cr.historicThrows.map(a=>a.length)});
@@ -211,7 +218,39 @@ export function advanceCricket(){
   state.cr.throws=[];
   const next=(pi+1)%state.cfg.players.length;
   state.cr.current=next;
-  if(next===0) state.cr.round++;
+  // A round is complete when it is the leg starter's turn again (starter 0 = as before).
+  if(next===(state.cr.starter||0)) state.cr.round++;
   redrawAllHits(boardSVGcr, state.cr.historicThrows[next], []);
   renderCricket();
+}
+
+/**
+ * Leg end: records the leg (state.cfg.legStatsHistory), saves it as its own
+ * dart_games doc, then shows the leg overlay or — after legsToWin won legs —
+ * the match overlay. A 1-leg game (legsToWin 1) goes straight to the match
+ * overlay, exactly as before legs existed. Like X01, the starter of the next
+ * leg alternates strictly (js/app.js goToNextLeg); undo never crosses a leg
+ * boundary (startCricket clears the history).
+ * @param {number} winnerIdx
+ */
+export function handleCricketLegWin(winnerIdx){
+  const cfg=state.cfg, cr=state.cr;
+  cfg.legWins[winnerIdx]=(cfg.legWins[winnerIdx]||0)+1;
+  cfg.nextLegStarter=((cr.starter||0)+1)%cfg.players.length;
+  const legNumber=cfg.currentLeg||1;
+  cfg.legStatsHistory.push({
+    kind:"cricket",
+    legNumber, setNumber:1, label:`Leg ${legNumber}`,
+    winnerIdx,
+    starter:cr.starter||0,
+    rounds:cr.round,
+    durationSec:(cr.durationSec=Math.round((Date.now()-cr.startTime)/1000)),
+    turnScores:cfg.players.map((_,i)=>[...(cr.turnScores[i]||[])]),
+    points:[...cr.points],
+  });
+  if(window._saveGameToFirebase) window._saveGameToFirebase(winnerIdx);
+  const name=cfg.players[winnerIdx];
+  if(cfg.legWins[winnerIdx]>=(cfg.legsToWin||1)){
+    if(window._showWinner) window._showWinner(name,cr.round);
+  } else if(window._showWinner) window._showWinner(name,cr.round,true,`LEG ${legNumber} WON!`);
 }

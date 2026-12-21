@@ -317,6 +317,12 @@ document.getElementById("cr-next").addEventListener("click", advanceCricket);
 document.getElementById("cr-undo").addEventListener("click",()=>{
   if(state.cr.history.length===0) return;
   cancelCricketAdvance();
+  // Undoing after the winning dart: the leg is no longer won (the saved doc stays, as before).
+  if(state.cr.winner!=null){
+    const h=state.cfg.legStatsHistory, w=state.cr.winner;
+    if(h?.length&&h[h.length-1].kind==="cricket"&&h[h.length-1].legNumber===(state.cfg.currentLeg||1)) h.pop();
+    if(state.cfg.legWins?.[w]>0) state.cfg.legWins[w]--;
+  }
   const last=state.cr.history.pop();
   state.cr.marks=last.marks; state.cr.points=last.points;
   state.cr.current=last.current; state.cr.round=last.round;
@@ -405,12 +411,14 @@ document.getElementById("btn-next-set").addEventListener("click",()=>{
   startX01(state.cfg.currentLegStarter);
 });
 function goToNextLeg(){
-  _accumulateLegStats();
+  const isCricket=state.cfg.mode==="Cricket";
+  if(!isCricket) _accumulateLegStats();
   document.getElementById("leg-overlay").classList.remove("visible");
   state.cfg.currentLeg++;
-  // PDC: strictly alternate leg starters
+  // PDC: strictly alternate leg starters (Cricket too)
   state.cfg.currentLegStarter=state.cfg.nextLegStarter||0;
-  startX01(state.cfg.currentLegStarter);
+  if(isCricket) startCricket(state.cfg.currentLegStarter);
+  else startX01(state.cfg.currentLegStarter);
 }
 document.getElementById("btn-next-leg").addEventListener("click", goToNextLeg);
 document.getElementById("btn-next-leg-analysis")?.addEventListener("click", goToNextLeg);
@@ -425,10 +433,14 @@ document.getElementById("btn-coach-leg")?.addEventListener("click",async(e)=>{
     const playerName=state.cfg.players[i];
     const pid=state.cfg.playerIds?.[i]||null;
     const mode=state.cfg.mode, legNumber=state.cfg.currentLeg||1, healthData=state.cfg.healthData||null;
-    const turns=state.x01.turnScores?.[i]||[];
+    const isCricketLeg=mode==="Cricket";
+    const turns=(isCricketLeg?state.cr.turnScores?.[i]:state.x01.turnScores?.[i])||[];
     const avg=turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0;
     const best=turns.length?Math.max(...turns):0;
-    const sessionStats={ mode, rounds:state.x01.round, legOnly:true, players:[{ name:playerName, id:pid, x01Idx:i, avg3:avg, best3:best, checkoutAtt:state.x01.checkoutAttempts?.[i]||0, checkoutHit:state.x01.checkoutHits?.[i]||0, first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i }] };
+    // Cricket never uses X01 figures: Ø marks per visit of this leg (= cricketAvgMarks).
+    const sessionStats=isCricketLeg
+      ? { mode, rounds:state.cr.round, legOnly:true, players:[{ name:playerName, id:pid, avgMarks:avg, winner:state.cr.winner===i }] }
+      : { mode, rounds:state.x01.round, legOnly:true, players:[{ name:playerName, id:pid, x01Idx:i, avg3:avg, best3:best, checkoutAtt:state.x01.checkoutAttempts?.[i]||0, checkoutHit:state.x01.checkoutHits?.[i]||0, first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i }] };
     const prompt=buildCoachPrompt(null, sessionStats, allGamesCache, pid, healthData);
     const access=await canUseFeature("coachAnalysis");
     if(!access.allowed){ showPremiumOverlay("coachAnalysis"); return; }
@@ -441,7 +453,7 @@ document.getElementById("btn-coach-leg")?.addEventListener("click",async(e)=>{
     if(outputEl.querySelector(".coach-box")&&window.dartDB&&pid){
       const text=outputEl.querySelector(".coach-box").innerText;
       if(text&&!text.includes("Fehler")&&!text.includes("Error")){
-        await window.dartDB.saveCoachAnalysis({ playerId:pid, playerName, type:"leg", text, mode, avgPerTurn:avg, legNumber });
+        await window.dartDB.saveCoachAnalysis({ playerId:pid, playerName, type:"leg", text, mode, avgPerTurn:isCricketLeg?null:avg, legNumber });
       }
     }
   } finally { job.release(); }
@@ -490,6 +502,11 @@ document.getElementById("extra-mode-group").addEventListener("click",e=>{
 let coopFrom=COOP_DEFAULT.from, coopTo=COOP_DEFAULT.to;
 /** Shows/hides the co-op range UI and the X01-only options; renders the range hint. */
 function updateCoopSetup(){
+  // Cricket: no sets, legs label without "per set".
+  const card=document.querySelector("#spielen-lokal .setup-card");
+  card?.classList.toggle("cricket-mode",selectedMode==="Cricket");
+  const legsLbl=document.getElementById("legs-label");
+  if(legsLbl){ legsLbl.dataset.i18n=selectedMode==="Cricket"?"legs_cricket":"legs"; legsLbl.textContent=t(legsLbl.dataset.i18n); }
   const on=selectedMode==="Coop";
   document.getElementById("coop-selector").style.display=on?"block":"none";
   document.querySelector("#spielen-lokal .setup-card")?.classList.toggle("coop-mode",on);
@@ -691,6 +708,10 @@ document.getElementById("btn-start").addEventListener("click",async()=>{
     state.cfg.coop={from:coopFrom,to:coopTo};
     state.cfg.isBot=state.cfg.players.map(()=>false);
     state.cfg.totalSets=1; state.cfg.setsToWin=1; state.cfg.totalLegs=1; state.cfg.legsToWin=1;
+  }
+  if(selectedMode==="Cricket"){
+    // Cricket: legs (best of, like X01), no sets.
+    state.cfg.totalSets=1; state.cfg.setsToWin=1;
   }
   if(state.cfg.mode==="Cricket") startCricket();
   else if(isPartyMode(state.cfg.mode)) startParty();
@@ -1225,7 +1246,7 @@ document.getElementById("btn-coach-winner").addEventListener("click",async()=>{
     const mode=state.cfg.mode, healthData=state.cfg.healthData||null;
     const isCricket=mode==="Cricket", isX01=!isCricket&&!isPartyMode(mode);
     // A specific leg from legStatsHistory (chip bar), or the whole accumulated match.
-    const leg=isX01&&coachSelectedLegIdx!=null?state.cfg.legStatsHistory?.[coachSelectedLegIdx]:null;
+    const leg=(isX01||isCricket)&&coachSelectedLegIdx!=null?state.cfg.legStatsHistory?.[coachSelectedLegIdx]:null;
     let avg=null, rounds, player;
     if(isX01){
       const turns=leg?(leg.turnScores[i]||[]):(state.x01.turnScores?.[i]||[]);
@@ -1237,10 +1258,13 @@ document.getElementById("btn-coach-winner").addEventListener("click",async()=>{
       rounds=leg?turns.length:state.x01.round;
       player={ x01Idx:i, avg3:avg, best3:best, checkoutAtt, checkoutHit, first9, winner:leg?leg.winnerIdx===i:state.x01.winner===i };
     } else if(isCricket){
-      const turns=state.cr.turnScores?.[i]||[];
-      rounds=state.cr.round;
+      // One leg (chip) or the whole match: all legs' visits (1 leg = the game, as before).
+      const hist=state.cfg.legStatsHistory||[];
+      const legs=leg?[leg]:hist.length?hist:null;
+      const turns=legs?legs.flatMap(l=>l.turnScores?.[i]||[]):(state.cr.turnScores?.[i]||[]);
+      rounds=legs?legs.reduce((a,l)=>a+(l.rounds||0),0):state.cr.round;
       // Same figure as cricketAvgMarks of the saved game.
-      player={ avgMarks:turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0, winner:state.cr.winner===i };
+      player={ avgMarks:turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0, winner:leg?leg.winnerIdx===i:state.cr.winner===i };
     } else {
       // Party modes have no per-player game figures; never fall back to an older X01 game.
       rounds=state.pg.round||0;

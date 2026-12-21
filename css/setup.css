@@ -204,3 +204,6 @@
   background: var(--dart-bg-chip); color: var(--dart-text-muted); font-size: 13px;
   font-weight: 600; cursor: pointer; transition: all .15s; text-align: center; }
 .theme-btn.active { border-color: var(--dart-gold); background: rgba(212,175,55,.1); color: var(--dart-text); }
+
+/* Cricket: legs (best of) but no sets */
+.setup-card.cricket-mode .cricket-hide { display: none !important; }

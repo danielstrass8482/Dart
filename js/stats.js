@@ -8,7 +8,7 @@ import { loadCoachHistoryStats } from './coach.js';
 import { t } from './i18n.js?v=3';
 import { isPremium } from './premium.js';
 import { escapeHtml } from './util.js';
-import { renderTrendSection, renderMatchList, bindMatchList } from './legStats.js';
+import { renderTrendSection, renderMatchList, bindMatchList, renderCricketTrendSection, renderCricketMatchList } from './legStats.js';
 
 export let statsSelectedPlayer = null;
 export let statsRange = 'all';
@@ -451,6 +451,8 @@ export async function loadAndRenderStats(){
         <div class="stat-card"><div class="s-label">⌀ MARKS/AUFNAHME</div><div class="s-value">${crAvg||"—"}</div></div>
         <div class="stat-card"><div class="s-label">${t('darts')}</div><div class="s-value">${crGames.length?Math.round(crGames.reduce((s,g)=>s+(g.rounds||0),0)/crGames.length*3):0}</div><div class="s-sub">${t('pro_leg')}</div></div>
       </div>`;
+      // MPR / rounds-per-leg trend + per-match Cricket leg table (js/legStats.js).
+      html+=`<div class="leg-stats" id="cr-leg-stats">${renderCricketTrendSection(crGames,pid)}${renderCricketMatchList(crGames)}</div>`;
     }
 
     if(coopGames.length) html+=buildCoopStatsHTML(coopGames,pid);
@@ -606,6 +608,7 @@ export async function loadAndRenderStats(){
 
     box.innerHTML=html;
     bindMatchList(document.getElementById("leg-stats"));
+    bindMatchList(document.getElementById("cr-leg-stats"));
     window.refreshIcons?.();
     loadCoachHistoryStats(statsSelectedPlayer);
 

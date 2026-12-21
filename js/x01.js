@@ -12,7 +12,7 @@ import { t } from './i18n.js?v=3';
 import { escapeHtml, playerBadge } from './util.js';
 import { isPartyMode } from './party.js';
 import { createCoopState, coopOnCheckout, renderCoop, hideCoopUI, hideCoopResult } from './coop.js';
-import { renderLegTable, legRowsFromHistory } from './legStats.js';
+import { renderLegTable, legRowsFromHistory, renderCricketLegTable, cricketRowsFromHistory, fmtDuration } from './legStats.js';
 
 /**
  * Returns appropriate delay (ms) before announcing "requires" based on turn score.
@@ -873,6 +873,7 @@ function _matchTotalPerPlayer(){
 function _renderWinnerLegView(legIdx, matchWinnerIdx){
   const sumEl=document.getElementById('winner-summary');
   if(!sumEl) return;
+  if(state.cfg.mode==="Cricket"){ _renderCricketSummary(sumEl,legIdx,null); return; }
   if(legIdx===null){
     renderStatsSummary(sumEl,'winner',null,buildPlayerStats(_matchTotalPerPlayer(),matchWinnerIdx,true),'winner-overlay');
     return;
@@ -894,7 +895,46 @@ function _renderWinnerLegView(legIdx, matchWinnerIdx){
 function _renderWinnerLegTable(){
   const sumEl=document.getElementById('winner-summary');
   if(!sumEl) return;
-  sumEl.innerHTML=`<div class="leg-stats" data-overlay-leg-table>${renderLegTable(legRowsFromHistory(state.cfg.legStatsHistory,state.cfg.players))}</div>`;
+  sumEl.innerHTML=state.cfg.mode==="Cricket"
+    ?`<div class="leg-stats" data-overlay-leg-table>${renderCricketLegTable(cricketRowsFromHistory(state.cfg.legStatsHistory,state.cfg.players))}</div>`
+    :`<div class="leg-stats" data-overlay-leg-table>${renderLegTable(legRowsFromHistory(state.cfg.legStatsHistory,state.cfg.players))}</div>`;
+  sumEl.style.display='block';
+}
+
+/**
+ * Cricket result panel (leg overlay, match overlay TOTAL / LEG n chips): per
+ * player MPR (= cricketAvgMarks formula), points, legs won; rounds and time.
+ * legIdx null = whole match (MPR over all visits of all legs, rounds/time summed).
+ * Same source as the leg table: state.cfg.legStatsHistory.
+ */
+function _renderCricketSummary(sumEl, legIdx, title){
+  const hist=state.cfg.legStatsHistory||[];
+  const legs=legIdx==null?hist:[hist[legIdx]].filter(Boolean);
+  if(!legs.length){ sumEl.style.display='none'; return; }
+  const names=state.cfg.players;
+  const round1=v=>Math.round(v*10)/10;
+  const winnerIdx=legIdx==null?names.findIndex((_,i)=>(state.cfg.legWins?.[i]||0)>=(state.cfg.legsToWin||1)):legs[0].winnerIdx;
+  const mpr=names.map((_,i)=>{ const tr=legs.flatMap(l=>l.turnScores?.[i]||[]); return tr.length?round1(tr.reduce((a,b)=>a+b,0)/tr.length):0; });
+  const points=legIdx==null?null:names.map((_,i)=>legs[0].points?.[i]??null);
+  const rounds=legs.reduce((a,l)=>a+(l.rounds||0),0);
+  const dur=legs.reduce((a,l)=>a+(l.durationSec||0),0);
+  const cells=(vals,k)=>vals.map((v,i)=>`<td class="${i===winnerIdx?"lt-win":""}" data-v="${v??""}">${v??"—"}</td>`).join("");
+  const span=names.length;
+  const legsScore=names.map((_,i)=>state.cfg.legWins?.[i]||0).join(" : ");
+  sumEl.innerHTML=`<div class="leg-stats cr-summary" data-cr-summary="${legIdx==null?"total":legIdx}">
+    ${title?`<div class="tv-leg-label">${escapeHtml(title)}</div>`:""}
+    <div class="cr-sum-winner">${winnerIdx>=0?escapeHtml(names[winnerIdx]):""}</div>
+    ${state.cfg.totalLegs>1?`<div class="cr-sum-legs" data-legs="${legsScore}">${names.map(escapeHtml).join(" · ")} — ${legsScore}</div>`:""}
+    <div class="lt-wrap"><table class="leg-table">
+      <thead><tr><th>${legIdx==null?"TOTAL":escapeHtml(legs[0].label.toUpperCase())}</th>${names.map((n,i)=>`<th class="lt-pname${i===winnerIdx?" lt-win":""}">${escapeHtml(n)}</th>`).join("")}</tr></thead>
+      <tbody>
+        <tr data-k="mpr"><td class="lt-label">${t('lt_mpr')}</td>${cells(mpr)}</tr>
+        ${points?`<tr data-k="points"><td class="lt-label">${t('lt_punkte')}</td>${cells(points)}</tr>`:""}
+        ${state.cfg.totalLegs>1?`<tr data-k="legs"><td class="lt-label">${t('cr_legs_gewonnen')}</td>${cells(names.map((_,i)=>state.cfg.legWins?.[i]||0))}</tr>`:""}
+        <tr data-k="rounds"><td class="lt-label">${t('lt_runden')}</td><td colspan="${span}" data-v="${rounds}">${rounds}</td></tr>
+        <tr data-k="time"><td class="lt-label">${t('lt_dauer')}</td><td colspan="${span}" data-v="${dur}">${fmtDuration(dur)}</td></tr>
+      </tbody></table></div>
+  </div>`;
   sumEl.style.display='block';
 }
 
@@ -959,6 +999,12 @@ export function showWinner(name, round, isLeg=false, legLabel=null){
       renderStatsSummary(sumEl,'winner',null,buildPlayerStats(_matchTotalPerPlayer(),state.x01.winner,true),'winner-overlay');
       _buildLegSelector(state.x01.winner);
     }
+  } else if(sumEl&&state.cfg.mode==="Cricket"&&(isLeg||(state.cfg.legStatsHistory||[]).length>1)){
+    // Cricket over several legs: leg summary between legs; TOTAL / LEG n chips
+    // + leg table at the end. A 1-leg game keeps the old (empty) panel.
+    const hist=state.cfg.legStatsHistory||[];
+    if(isLeg) _renderCricketSummary(sumEl,hist.length-1,legLabel);
+    else { _renderCricketSummary(sumEl,null,null); _buildLegSelector(winnerIdx); }
   } else if(sumEl){
     // Cricket (and any other non-X01 mode) has no X01 turnScores to summarize —
     // hide the panel instead of leaving a previous X01 game's stats on screen.

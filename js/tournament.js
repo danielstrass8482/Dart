@@ -193,7 +193,9 @@ export function startTournamentMatch(tournament, matchId){
     totalLegs:tournament.legs||1, legsToWin:Math.ceil((tournament.legs||1)/2), legWins:[0,0], currentLeg:1,
     rounds:0, healthData:null, tournamentId:tournament.id, matchId:matchId
   };
-  if(state.cfg.mode==="Cricket") startCricket();
+  // Tournament Cricket stays one game per match (as before Cricket legs): the
+  // tournament is updated on every saved leg (saveGameToFirebase).
+  if(state.cfg.mode==="Cricket"){ state.cfg.totalLegs=1; state.cfg.legsToWin=1; startCricket(); }
   else if(isPartyMode(state.cfg.mode)) startParty();
   else startX01();
 }

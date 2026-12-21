@@ -278,6 +278,15 @@ service cloud.firestore {
 - Neue Felder auf neuen X01-Docs (nur additiv, Rules unverändert): `matchId` (`state.cfg.statsMatchId`, NICHT `cfg.matchId` = Turnier-Match), `legNumber`, `setNumber` (nur bei Sets, sonst null — wie `legStatsHistory`-Label), `players[].checkoutScore` (Finish-Aufnahme des Siegers, sonst null). Ältere Docs: Gruppierung wie die Sessions (gleiche Spieler, < 4 h, zusätzlich gleicher Modus), Label „nach Zeit gruppiert“, Leg-Nummer nach Reihenfolge
 - Test: `npm test -- --only=leg-stats` (Fixtures alt/neu, 2 Matches mit 3 und 5 Legs inkl. Sets, Zeitfilter, Overlay == `legStatsHistory` == LEG-Chips == Docs-Pfad; `SHOTS=<dir>`)
 
+### Cricket über mehrere Legs (seit 2026-12-21) — `js/cricket.js`, `js/legStats.js` (Cricket-Abschnitt), `js/x01.js` (Overlays)
+- Setup: Legs (Best of 1/3/5/7, wie X01, `legsToWin = ceil(N/2)`), Sets für Cricket ausgeblendet (`.cricket-mode .cricket-hide`), Label „LEGS (Best of)“. 1 Leg = bisheriges Einzelspiel (direkt Match-Overlay, kein Panel, keine Chips). Turnier-Cricket bleibt 1 Leg (Turnier wird bei jedem gespeicherten Leg aktualisiert)
+- Ablauf: `handleCricketLegWin()` → `legStatsHistory` (`kind:"cricket"`, rounds, durationSec, turnScores, points) → Save → Leg-Overlay (Zusammenfassung) bzw. Match-Overlay. Startspieler wechselt strikt (`goToNextLeg` → `startCricket(starter)`), Runden zählen ab dem Leg-Starter. Undo nie über die Leg-Grenze (wie X01)
+- Docs: jedes Leg eigenes `dart_games`-Doc mit `matchId`/`legNumber`/`setNumber:null` (nur additiv); alte Cricket-Docs ohne matchId = Match mit 1 Leg
+- MPR = `cricketAvgMarks` = Ø zum Schließen getroffene Marks je abgeschlossener Aufnahme (Punkte-Treffer und Sieg-Aufnahme zählen nicht). Seit 2026-12-21 pro Dart gezählt (`mk`), vorher Unterzählung bei mehrfach getroffener Zahl in einer Aufnahme (alte Docs unverändert)
+- Match-Overlay: TOTAL/LEG n (MPR, Pkt., Legs, Runden, Dauer) + LEG-TABELLE; Statistik-Tab `#cr-leg-stats`: Verlauf (MPR pro Leg aller Legs ohne 0, Runden pro gewonnenem Leg, beste/Ø/Ø letzte 10) + Cricket-Match-Liste
+- Bekannt (offen, Spielregel): Punkte auf eine selbst geschlossene Zahl = `(Marks gesamt − 3) × Zahl` statt Marks dieses Darts → 3. T20 auf geschlossene 20 = 120 statt 60
+- Test: `npm test -- --only=cricket-legs` (`SHOTS=<dir>`)
+
 ### Darts pro Leg (seit 2026-11-22)
 - `state.x01.turnDarts[i]` = Darts je abgeschlossener Aufnahme (Bust: tatsächlich geworfene), `legDarts(i)` = Summe + laufende Aufnahme. Bouncer zählen (sind in `throws`), per Undo zurückgenommene Würfe nicht: alle Undo-Snapshots kommen aus `x01Snapshot()` (x01/Bouncer/Sprache/Bot)
 - Anzeige: 2 Spieler → Mittelspalte unter dem Leg-Stand („4:3 DARTS“, TOTAL zusätzlich „Ø/LEG“); Solo → Badge neben WINNER. Bewusst keine Tabellenzeile — so bleiben Board-Größe/-Position, Tabs und Chip-Leiste pixelgleich
