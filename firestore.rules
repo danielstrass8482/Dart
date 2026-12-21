@@ -63,9 +63,53 @@ service cloud.firestore {
       allow read, write: if request.auth != null;
     }
 
-    // Video sessions: any authenticated user (session codes are random UUIDs)
+    // Video/camera sessions: only the two devices of a session.
+    // Session doc id = unguessable code (A-Z0-9, 16-40 chars, no "_").
+    //   create: tablet, ownerUid = itself, peerUid empty, createdAt = server time
+    //   join:   first signed-in user that writes peerUid (only while empty and
+    //           not expired); afterwards only ownerUid / peerUid have access
+    // Temporary camera images are "<code>_i_<id>": same check via the session doc.
+    // Sessions expire 12 h after createdAt.
     match /dart_video_sessions/{doc} {
-      allow read, write: if request.auth != null;
+      function isImageDoc() { return doc.matches('.*_i_.*'); }
+      function sessionOf() {
+        return get(/databases/$(database)/documents/dart_video_sessions/$(doc.split('_i_')[0]));
+      }
+      function member(s) {
+        return request.auth != null
+          && (s.data.ownerUid == request.auth.uid || s.data.peerUid == request.auth.uid);
+      }
+      function live(s) { return request.time < s.data.createdAt + duration.value(12, 'h'); }
+      function stable(d) { // identity/expiry fields of a session doc never change
+        return request.resource.data.diff(d).affectedKeys()
+          .hasAny(['ownerUid', 'createdAt', 'code', 'kind']) == false;
+      }
+
+      // session doc
+      allow create: if !isImageDoc()
+        && request.auth != null
+        && doc.matches('[A-Z0-9]{16,40}')
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.peerUid == null
+        && request.resource.data.createdAt == request.time;
+      allow get: if !isImageDoc() && member(resource);
+      allow list: if !isImageDoc() && member(resource);
+      allow update: if !isImageDoc() && request.auth != null && live(resource)
+        && stable(resource.data)
+        && (member(resource) || request.resource.data.peerUid == request.auth.uid)
+        && (request.resource.data.peerUid == resource.data.peerUid
+            || (resource.data.peerUid == null && request.resource.data.peerUid == request.auth.uid));
+      allow delete: if !isImageDoc() && request.auth != null && resource.data.ownerUid == request.auth.uid;
+
+      // temporary camera images
+      allow create, update: if isImageDoc() && exists(/databases/$(database)/documents/dart_video_sessions/$(doc.split('_i_')[0]))
+        && member(sessionOf()) && live(sessionOf())
+        && request.resource.data.code == doc.split('_i_')[0];
+      allow read: if isImageDoc() && exists(/databases/$(database)/documents/dart_video_sessions/$(doc.split('_i_')[0]))
+        && member(sessionOf());
+      allow delete: if isImageDoc() && request.auth != null
+        && exists(/databases/$(database)/documents/dart_video_sessions/$(doc.split('_i_')[0]))
+        && member(sessionOf());
     }
 
     // Tournaments: any authenticated user (shared between participants)

@@ -2,11 +2,12 @@
  * camSession.js — protocol shared by the tablet (js/camera.js) and the phone
  * camera page (camera.html, js/cameraRemote.js) of camera autoscoring.
  *
- * One Firestore doc dart_video_sessions/<code> (same collection and rules as
- * "Record with phone"; random code, any signed-in user):
- *   tablet → { kind:"camera", code, ts, status:"waiting", sessionId,
+ * One Firestore doc dart_video_sessions/<code> (same collection as "Record with phone";
+ * 20-char random code; access only for ownerUid = tablet and peerUid = the phone that
+ * joined first, see firestore.rules):
+ *   tablet → { kind:"camera", code, ts, status:"waiting", sessionId, ownerUid, peerUid:null, createdAt,
  *              frameReq:{seq,id}, tablet:{on, inGame} }
- *   phone  → { status:"connected", cameraId, appVersion,
+ *   phone  → { peerUid (once, = its uid), status:"connected", cameraId, appVersion,
  *              cam:{state, reason, w, h, calib, check, procMs, fps, drift},
  *              events:[…last EVENTS_KEPT], evSeq }
  * Event = {seq, type:"dart"|"takeout"|"frame"|"paused"|"resumed", id, ts,
@@ -15,13 +16,15 @@
  *
  * Images travel as separate temporary docs dart_video_sessions/<code>_i_<id>
  * = {img: Bytes (JPEG), w, h, roi, ts} — Firestore, so no Storage CORS and no
- * owner rule is needed on the phone (which may be signed in as a guest). The
+ * owner rule is needed on the phone (which may be signed in as a guest); same
+ * access check via the session doc. The
  * tablet (signed in as the owner) copies them to Storage
  * dart_camera_samples/<uid>/<sessionId>/<id>.jpg and deletes the temp doc.
  */
+import { newSessionCode, SESSION_CODE_RE } from "./videoSession.js";
 const PUBLIC_APP_URL = "https://play.darttrainer.app/";
 export const EVENTS_KEPT = 16;
-export const CODE_RE = /^[A-Z0-9]{6}$/;
+export const CODE_RE = SESSION_CODE_RE;
 
 /** Link the phone opens: camera.html next to the running app's index page. */
 export function cameraURL(code, { href = location.href, native = !!window.Capacitor?.isNativePlatform?.() } = {}) {
@@ -30,11 +33,7 @@ export function cameraURL(code, { href = location.href, native = !!window.Capaci
   return url.href;
 }
 
-export function newCode() {
-  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", a = new Uint8Array(6);
-  crypto.getRandomValues(a);
-  return [...a].map((v) => abc[v % abc.length]).join("");
-}
+export const newCode = newSessionCode;
 
 export const tempImageDocId = (code, id) => `${code}_i_${id}`;
 export const sampleImagePath = (uid, sessionId, id) => `dart_camera_samples/${uid}/${sessionId}/${id}.jpg`;

@@ -26,7 +26,7 @@
 .vidsession-backdrop { display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:500;align-items:center;justify-content:center; }
 .vidsession-backdrop.visible { display:flex; }
 .vidsession-modal { background:#08080A;border:1px solid rgba(212,175,55,.19);border-radius:16px;padding:28px 20px;width:92%;max-width:340px;text-align:center;color:var(--dart-text); }
-.vidsession-code { font-family:'Bebas Neue',sans-serif;font-size:56px;letter-spacing:8px;color:var(--dart-gold);margin:8px 0; }
+.vidsession-code { font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:3px;word-break:break-all;line-height:1.1;color:var(--dart-gold);margin:8px 0; }
 .vidsession-qr { margin:12px auto;width:180px;height:180px;border-radius:8px;background:#08080A;display:block; }
 .vidsession-status { font-size:13px;color:var(--dart-text-sec);margin:10px 0; }
 .vidsession-status.connected { color:var(--dart-success); }

@@ -12,7 +12,7 @@ import { getAuth, signInAnonymously, setPersistence, inMemoryPersistence } from 
 import { getStorage, ref, uploadBytes } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-storage.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app-check.js";
 import { t, applyTranslations, SUPPORTED_LANGS } from "./i18n.js?v=3";
-import { pickRecorderMime, videoFormat, videoPath } from "./videoSession.js";
+import { pickRecorderMime, videoFormat, videoPath, SESSION_CODE_RE } from "./videoSession.js";
 
 const MAX_SECONDS = 10;
 const NET_TIMEOUT_MS = Number(window.__vrTimeoutMs) || 90000; // override = tests
@@ -28,7 +28,7 @@ const $ = id => document.getElementById(id);
 const recordBtn = $("btn-vr-record"), stopBtn = $("btn-vr-stop"), sendBtn = $("btn-vr-send");
 const preview = $("vr-preview"), status = $("vr-status"), info = $("vr-game-info");
 const code = (new URLSearchParams(location.search).get("vidsession") || "").toUpperCase();
-const validCode = /^[A-Z0-9]{4}$/.test(code);
+const validCode = SESSION_CODE_RE.test(code);
 
 let db, auth, storage;
 let connecting = null;
@@ -63,8 +63,10 @@ function connect() {
       await signInAnonymously(auth);
     }
     const session = doc(db, "dart_video_sessions", code);
-    if (!(await getDoc(session)).exists()) throw Object.assign(new Error(t("vr_session_unbekannt")), { gone: true });
-    await updateDoc(session, { status: "connected" });
+    // Join: the first update writes this device's uid as peerUid (rules allow it
+    // only while empty, with the right code, not expired). Unknown/foreign/expired → denied.
+    try { await updateDoc(session, { peerUid: auth.currentUser.uid, status: "connected" }); }
+    catch (e) { throw Object.assign(new Error(t("vr_session_unbekannt")), { gone: ["permission-denied", "not-found"].includes(e.code) }); }
     info.textContent = t("tablet_wartet").replace("{code}", code);
   })().catch(e => { connecting = null; throw e; });
   return withTimeout(connecting);
@@ -129,7 +131,9 @@ async function send() {
     const path = videoPath(code, ext);
     const session = doc(db, "dart_video_sessions", code);
     // Cancelled on the tablet meanwhile: don't leave an orphaned clip in Storage.
-    if (!(await withTimeout(getDoc(session))).exists()) throw new Error(t("vr_session_unbekannt"));
+    // (rules: a deleted session reads as permission-denied)
+    const stillThere = await withTimeout(getDoc(session)).then((d) => d.exists(), (e) => (["permission-denied", "not-found"].includes(e.code) ? false : Promise.reject(e)));
+    if (!stillThere) throw new Error(t("vr_session_unbekannt"));
     await withTimeout(uploadBytes(ref(storage, path), blob, { contentType: type }));
     await withTimeout(updateDoc(session, { status: "ready", videoPath: path }));
     status.textContent = t("upload_fertig"); sendBtn.textContent = t("video_gesendet");

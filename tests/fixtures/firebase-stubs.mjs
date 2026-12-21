@@ -17,7 +17,7 @@ export const firebaseStubs = (STORAGE) => ({
     export const setPersistence = async (a, p) => { (window.__authLog ||= []).push("persistence:" + p); };
     export const signInAnonymously = async () => {
       (window.__authLog ||= []).push("anonymous");
-      auth.currentUser = { uid: "guest", isAnonymous: true, providerData: [] };
+      auth.currentUser = { uid: window.__guestUid || "guest", isAnonymous: true, providerData: [] };
       listeners.forEach(cb => cb(auth.currentUser));
     };
     export class GoogleAuthProvider {} export class EmailAuthProvider {}
@@ -28,8 +28,8 @@ export const firebaseStubs = (STORAGE) => ({
   firestore: `
     import { getAuth } from "./firebase-auth.js";
     const call = async (op, path, data) => {
-      const r = await window.__backend(op, path, data ?? null, !!getAuth().currentUser);
-      if (r.error) throw new Error(r.error);
+      const r = await window.__backend(op, path, data ?? null, getAuth().currentUser?.uid || null);
+      if (r.error) throw Object.assign(new Error(r.error), { code: r.error });
       return r.data;
     };
     // Bytes travel through the JSON bridge as {__bytes: base64} and are revived on read.
@@ -46,6 +46,7 @@ export const firebaseStubs = (STORAGE) => ({
     };
     const snap = d => ({ exists: () => d != null, data: () => revive(d) });
     export const getFirestore = () => ({});
+    export const serverTimestamp = () => ({ __ts: true });
     export const doc = (db, ...p) => ({ path: p.join("/") });
     export const collection = doc, query = c => c, where = () => null, orderBy = () => null, limit = () => null, startAfter = () => null;
     export const getDoc = async r => snap(await call("get", r.path));
@@ -70,8 +71,8 @@ export const firebaseStubs = (STORAGE) => ({
   storage: `
     import { getAuth } from "./firebase-auth.js";
     const call = async (op, path, data) => {
-      const r = await window.__backend(op, path, data ?? null, !!getAuth().currentUser);
-      if (r.error) throw new Error(r.error);
+      const r = await window.__backend(op, path, data ?? null, getAuth().currentUser?.uid || null);
+      if (r.error) throw Object.assign(new Error(r.error), { code: r.error });
       return r.data;
     };
     export const getStorage = () => ({});

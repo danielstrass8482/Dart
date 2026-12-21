@@ -66,9 +66,10 @@ function connect() {
     initFirebase();
     await auth.authStateReady();
     if (!auth.currentUser) { await setPersistence(auth, inMemoryPersistence); await signInAnonymously(auth); }
-    const snap = await getDoc(sessionRef);
-    if (!snap.exists() || snap.data().kind !== "camera") throw Object.assign(new Error(t("vr_session_unbekannt")), { gone: true });
-    await updateDoc(sessionRef, { status: "connected", cameraId, appVersion: await appVersion(), cam: { state: S.step } });
+    // Join: first update writes this device's uid as peerUid (rules: only while empty, not expired).
+    try { await updateDoc(sessionRef, { peerUid: auth.currentUser.uid, status: "connected", cameraId, appVersion: await appVersion(), cam: { state: S.step } }); }
+    catch (e) { throw Object.assign(new Error(t("vr_session_unbekannt")), { gone: ["permission-denied", "not-found"].includes(e.code) }); }
+    if ((await getDoc(sessionRef)).data()?.kind !== "camera") throw Object.assign(new Error(t("vr_session_unbekannt")), { gone: true });
     S.connected = true;
     $("cam-info").textContent = T("cam_verbunden", { code });
     onSnapshot(sessionRef, (s) => {
@@ -81,7 +82,7 @@ function connect() {
       renderPlay();
       const req = S.session.frameReq;
       if (req && req.seq > S.handledReq) { S.handledReq = req.seq; handleFrameRequest(req); }
-    });
+    }, () => { S.session = null; showBanner(t("cam_session_beendet")); }); // rules: a deleted session = permission-denied
   })().catch((e) => { connecting = null; throw e; });
   return withTimeout(connecting);
 }

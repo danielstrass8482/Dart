@@ -38,9 +38,23 @@ service firebase.storage {
         && request.resource.contentType == 'image/jpeg';
     }
 
-    // Video sessions — authenticated users only (session codes are random UUIDs)
-    match /dart_video_sessions/{allPaths=**} {
-      allow read, write: if request.auth != null;
+    // Phone recorder clips: dart_video_sessions/<code>.<mp4|webm>. Only the two
+    // devices of the session (ownerUid / peerUid on the Firestore session doc
+    // dart_video_sessions/<code>, see firestore.rules) may read or write them.
+    match /dart_video_sessions/{file} {
+      function sid() { return file.split('[.]')[0]; }
+      function session() {
+        return firestore.get(/databases/(default)/documents/dart_video_sessions/$(sid()));
+      }
+      function member() {
+        return request.auth != null
+          && (session().data.ownerUid == request.auth.uid || session().data.peerUid == request.auth.uid);
+      }
+      allow read, delete: if member();
+      allow create, update: if member()
+        && request.time < session().data.createdAt + duration.value(12, 'h')
+        && request.resource.size < 200 * 1024 * 1024
+        && request.resource.contentType.matches('video/.*');
     }
   }
 }

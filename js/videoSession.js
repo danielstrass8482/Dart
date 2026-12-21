@@ -27,6 +27,14 @@ export function videoFormat(mime) {
   return /mp4/i.test(mime || "") ? { type: "video/mp4", ext: "mp4" } : { type: "video/webm", ext: "webm" };
 }
 
+/** Session code: 20 random characters (A-Z, 2-9; ~100 bit) — it is the Firestore doc id, so it must be unguessable. */
+export function newSessionCode() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", a = new Uint8Array(20);
+  crypto.getRandomValues(a);
+  return [...a].map((v) => abc[v % abc.length]).join("");
+}
+export const SESSION_CODE_RE = /^[A-Z0-9]{16,40}$/;
+
 export const videoPath = (code, ext) => `dart_video_sessions/${code}.${ext}`;
 
 /** True if `path` is the recording of exactly this session. */

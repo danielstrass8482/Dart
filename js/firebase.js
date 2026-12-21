@@ -6,7 +6,7 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
 import { getFirestore, collection, addDoc, getDocs, getDoc, doc, setDoc, updateDoc,
-         onSnapshot, deleteDoc as fsDeleteDoc, query, orderBy, limit, where, startAfter }
+         onSnapshot, deleteDoc as fsDeleteDoc, query, orderBy, limit, where, startAfter, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
 import { getAuth, signInAnonymously, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
          getRedirectResult, signInWithCredential, onAuthStateChanged,
@@ -21,10 +21,13 @@ import { initializeAppCheck, CustomProvider, ReCaptchaV3Provider, getToken }
 import { loadAllGames, markGamesDirty, clearGamesCache, isStatsGame } from "./gamesCache.js";
 import { videoPath } from "./videoSession.js";
 
+
 const fbCfg = window.FIREBASE_CONFIG;
 const app     = initializeApp(fbCfg);
 const db      = getFirestore(app);
 const auth    = getAuth(app);
+/** Owner/peer/expiry fields of a new video/camera session doc (rules: firestore.rules). */
+const sessionAccess = () => ({ ownerUid: auth.currentUser.uid, peerUid: null, createdAt: serverTimestamp() });
 auth.config.authDomain = "darttrainer-app-fed88.firebaseapp.com";
 const storage = getStorage(app);
 const gProvider = new GoogleAuthProvider();
@@ -329,8 +332,11 @@ function initDartDB(){
       return snap.exists() ? (snap.data().activeVoiceId||null) : null;
     },
     // ── Video sessions (Second Screen) ───────────────────────────
+    // Access: only ownerUid (this device) and the first device that writes peerUid
+    // (the phone, see firestore.rules); createdAt = server time (12 h expiry).
+    // sessionAccess() is hoisted below.
     async createVideoSession(code, data){
-      await setDoc(doc(db,"dart_video_sessions",code), {...data, code, ts:Date.now(), status:"waiting"});
+      await setDoc(doc(db,"dart_video_sessions",code), {...data, code, ts:Date.now(), status:"waiting", ...sessionAccess()});
     },
     watchVideoSession(code, cb){
       return onSnapshot(doc(db,"dart_video_sessions",code), snap=>{
@@ -351,7 +357,7 @@ function initDartDB(){
     // Samples: dart_users/<uid>/camera_samples (owner rule), images in Storage
     // dart_camera_samples/<uid>/<sessionId>/<id>.jpg (owner rule, storage.rules).
     async createCameraSession(code, data){
-      await setDoc(doc(db,"dart_video_sessions",code), {...data, kind:"camera", code, ts:Date.now(), status:"waiting"});
+      await setDoc(doc(db,"dart_video_sessions",code), {...data, kind:"camera", code, ts:Date.now(), status:"waiting", ...sessionAccess()});
     },
     async updateVideoSession(code, data){
       return updateDoc(doc(db,"dart_video_sessions",code), data);

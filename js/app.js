@@ -11,7 +11,7 @@ import { showAlert } from './modal.js';
 import { escapeHtml } from './util.js';
 import { createCoachPicker } from './coachPicker.js';
 import { initPWA } from './pwa.js';
-import { recorderURL, isSessionVideoPath } from './videoSession.js';
+import { recorderURL, isSessionVideoPath, newSessionCode } from './videoSession.js';
 import { initCamera, cameraAfterUndo } from './camera.js';
 import { initCameraStats } from './camStats.js';
 
@@ -1411,7 +1411,7 @@ function setVideoSessionStatus(text, ok=false){
 
 async function startVideoHostSession(analyzeCb){
   if(!window.dartDB){ await showAlert(t('db_nicht_bereit')); return; }
-  const code=Math.random().toString(36).substring(2,6).toUpperCase().padEnd(4,"X");
+  const code=newSessionCode();
   try{ await window.dartDB.createVideoSession(code, {}); }
   catch(e){ await showAlert(t('fehler_prefix')+e.message); return; }
   if(_videoSessionUnsubscribe) _videoSessionUnsubscribe();

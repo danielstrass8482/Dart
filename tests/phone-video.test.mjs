@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import { chromium as _chromium, webkit } from "playwright";
 import { firebaseStubs } from "./fixtures/firebase-stubs.mjs";
+import { guard, resolveTs } from "./fixtures/sessionRules.mjs";
 const WEBKIT = process.env.BROWSER === "webkit";
 
 const BASE = process.env.BASE || "http://localhost:8973";
@@ -27,8 +28,12 @@ const check = (cond, msg) => { if (!cond) { failures.push(msg); console.log("  F
 // ── In-memory Firebase ───────────────────────────────────────────
 const docs = new Map(), files = new Map();
 const flags = { failUpload: 0, failDownload: 0 };
-function backend(_source, op, path, data, signedIn) {
-  if (!signedIn && /dart_video_sessions/.test(path)) return { error: "permission-denied" };
+function backend(_source, op, path, data, uid) {
+  // dart_video_sessions: owner/peer rules (model of firestore.rules + storage.rules)
+  const now = Date.now();
+  if (op === "set") data = resolveTs(data, now);
+  const denied = guard(docs, op, path, data, uid, now);
+  if (denied) return { error: denied };
   if (op === "get") return { data: docs.get(path) ?? null };
   if (op === "set") docs.set(path, data);
   if (op === "update") { if (!docs.has(path)) return { error: "not-found" }; docs.set(path, { ...docs.get(path), ...data }); }
@@ -220,7 +225,7 @@ try {
   const { code } = await openSession(tablet, TARGETS.analyse);
   files.set(`dart_video_sessions/${code}.mp4`, { b64: "AAAA", type: "video/mp4" });
   flags.failDownload = 1;
-  docs.set(`dart_video_sessions/${code}`, { status: "ready", videoPath: `dart_video_sessions/${code}.mp4` });
+  docs.set(`dart_video_sessions/${code}`, { ...docs.get(`dart_video_sessions/${code}`), status: "ready", videoPath: `dart_video_sessions/${code}.mp4` });
   await tablet.waitForFunction(() => document.getElementById("vidsession-status").textContent.includes("nicht geladen"));
   check(true, "tablet reports a failed download");
   await tablet.click("#vidsession-backdrop button");
@@ -243,10 +248,36 @@ try {
   check(files.size === 0 && docs.size === 0, "send after cancel: message, no orphaned clip");
   await lateCtx.close();
 
+  // Access: only the two devices. Phone A joins; a third signed-in user (other uid) is denied.
+  const acc = await openSession(tablet, TARGETS.analyse);
+  const accPath = `dart_video_sessions/${acc.code}`;
+  check(/^[A-Z0-9]{20}$/.test(acc.code), `session code is 20 random characters (${acc.code})`);
+  const sd = docs.get(accPath);
+  check(sd.ownerUid === "owner" && sd.peerUid === null && typeof sd.createdAt === "number", "session doc: ownerUid set, peerUid empty, createdAt set");
+  const aCtx = await newContext(browser, { viewport: { width: 844, height: 390 } });
+  const aPhone = await newPage(aCtx);
+  await aPhone.goto(acc.url);
+  await aPhone.waitForFunction((c) => document.getElementById("vr-game-info").textContent.includes(c), acc.code);
+  check(docs.get(accPath).peerUid === "guest" && docs.get(accPath).status === "connected", "first phone joins (peerUid = its guest uid)");
+  const evilCtx = await newContext(browser, { init: { fn: () => { window.__guestUid = "intruder"; } } });
+  const evil = await newPage(evilCtx);
+  await evil.goto(acc.url);
+  await evil.waitForFunction(() => document.getElementById("vr-game-info").textContent.includes("abgelaufen"));
+  check(docs.get(accPath).peerUid === "guest", "third user cannot join a session that already has a peer");
+  const srv = (op, path, data, uid) => backend(null, op, path, data, uid);
+  const imgPath = `${accPath}_i_1-1`;
+  check(srv("get", accPath, null, "intruder").error && srv("update", accPath, { status: "x" }, "intruder").error && srv("delete", accPath, null, "intruder").error, "third user: session doc read/write/delete denied");
+  check(srv("set", imgPath, { code: acc.code, ts: 1 }, "intruder").error && !srv("set", imgPath, { code: acc.code, ts: 1 }, "guest").error && srv("get", imgPath, null, "intruder").error && !srv("get", imgPath, null, "owner").error, "temporary image docs: only participants");
+  check(srv("upload", `${accPath}.mp4`, { type: "video/mp4" }, "intruder").error && srv("url", `${accPath}.mp4`, null, "intruder").error && !srv("upload", `${accPath}.mp4`, { type: "video/mp4" }, "guest").error, "clip: third user denied upload and download, phone may upload");
+  files.delete(`${accPath}.mp4`); docs.delete(imgPath);
+  await aCtx.close(); await evilCtx.close();
+  await tablet.click("#vidsession-backdrop button");
+  await tablet.waitForTimeout(300);
+
   // Stale link / link without code, on an English phone.
   const phoneCtx = await newContext(browser, { lang: "en" });
   const phone = await newPage(phoneCtx);
-  await phone.goto(`${BASE}/record.html?vidsession=ZZZZ`);
+  await phone.goto(`${BASE}/record.html?vidsession=ZZZZZZZZZZZZZZZZZZZZ`);
   await phone.waitForFunction(() => document.getElementById("vr-game-info").textContent.includes("Code expired"));
   check((await phone.textContent(".vr-title")) === "RECORD THROW VIDEO" && docs.size === 0, "expired code is reported (English), nothing written");
   await phone.goto(`${BASE}/record.html`);

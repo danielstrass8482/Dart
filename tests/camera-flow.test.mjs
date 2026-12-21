@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import { chromium as _chromium, webkit } from "playwright";
 import { firebaseStubs } from "./fixtures/firebase-stubs.mjs";
+import { guard, resolveTs } from "./fixtures/sessionRules.mjs";
 const WEBKIT = process.env.BROWSER === "webkit";
 const BASE = process.env.BASE || "http://localhost:8973";
 const STORAGE = "https://stub-storage.test/";
@@ -32,8 +33,12 @@ async function until(fn, ms = 10000, step = 100) { const t0 = Date.now(); let v;
 
 // ── In-memory Firebase ───────────────────────────────────────────────
 const docs = new Map(), files = new Map();
-function backend(_s, op, path, data, signedIn) {
-  if (!signedIn && /^(dart_video_sessions|dart_users|dart_camera_samples)/.test(path)) return { error: "permission-denied" };
+function backend(_s, op, path, data, uid) {
+  if (!uid && /^(dart_users|dart_camera_samples)/.test(path)) return { error: "permission-denied" };
+  const now = Date.now(); // dart_video_sessions: owner/peer rules (model of firestore.rules + storage.rules)
+  if (op === "set") data = resolveTs(data, now);
+  const denied = guard(docs, op, path, data, uid, now);
+  if (denied) return { error: denied };
   if (op === "get") return { data: docs.get(path) ?? null };
   if (op === "set") docs.set(path, data);
   if (op === "update") { if (!docs.has(path)) return { error: "not-found" }; docs.set(path, { ...docs.get(path), ...data }); }
@@ -118,8 +123,8 @@ try {
   await tab.waitForSelector("#cam-backdrop.visible");
   const code = await until(() => tab.textContent("#cam-code"));
   const url = await tab.textContent("#cam-url");
-  check(/^[A-Z0-9]{6}$/.test(code) && url === `${BASE}/camera.html?camsession=${code}` && session()?.kind === "camera", `dialog shows code + link to camera.html (${url})`);
-  check(!session().owner && !JSON.stringify(session()).includes("owner"), "session doc contains no uid");
+  check(/^[A-Z0-9]{20}$/.test(code) && url === `${BASE}/camera.html?camsession=${code}` && session()?.kind === "camera", `dialog shows code + link to camera.html (${url})`);
+  check(session().ownerUid === "owner" && session().peerUid === null && typeof session().createdAt === "number", "session doc: ownerUid = tablet, peerUid empty until the phone joins, createdAt set");
   // the "phone" connects and is ready
   const sessPath = `dart_video_sessions/${code}`;
   const calib = { id: 1, toBoard: [1, 0, 0, 0, 1, 0, 0, 0, 1], points: [], elevation: 64, hfov: 66, bullErrMm: 0.8, roi: { x0: 0, y0: 0, x1: 900, y1: 700 } };
@@ -307,6 +312,15 @@ try {
   await phone.waitForFunction((c) => document.getElementById("cam-info").textContent.includes(c), code2);
   await until(() => t2.page.evaluate(() => /verbunden/.test(document.getElementById("cam-status").textContent)));
   check(true, "phone connected (guest), tablet shows it");
+  check(docs.get(`dart_video_sessions/${code2}`).peerUid === "guest", "phone joined: peerUid = its uid");
+  // a third signed-in user (other uid) cannot join the session nor read/write its images
+  const ev = await newContext(browser, { viewport: { width: 420, height: 860 }, init: { fn: () => { window.__guestUid = "intruder"; } } });
+  await ev.page.goto(`${BASE}/camera.html?camsession=${code2}`, { waitUntil: "load" });
+  await until(() => ev.page.evaluate(() => /abgelaufen/.test(document.getElementById("cam-banner")?.textContent + document.getElementById("cam-info")?.textContent)), 8000);
+  check(docs.get(`dart_video_sessions/${code2}`).peerUid === "guest", "third user cannot join a camera session with a peer");
+  const tmp = `dart_video_sessions/${code2}_i_9-9`;
+  check(backend(null, "set", tmp, { code: code2 }, "intruder").error && backend(null, "get", `dart_video_sessions/${code2}`, null, "intruder").error && !backend(null, "set", tmp, { code: code2 }, "guest").error && !backend(null, "delete", tmp, null, "owner").error, "temporary images: participants only");
+  await ev.ctx.close();
   await phone.click("#btn-cam-start");
   await phone.waitForSelector("#step-calib:not([hidden])", { timeout: 20000 }).catch(async (e) => { console.log("  phone:", await phone.textContent("#cam-banner"), phone.__errors.join(" | ")); throw e; });
   const vw = await until(() => phone.evaluate(() => window.__cam.W));
