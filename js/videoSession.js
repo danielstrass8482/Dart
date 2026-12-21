@@ -1,0 +1,33 @@
+/**
+ * videoSession.js — helpers shared by the tablet (host, js/app.js) and the
+ * phone recorder (record.html, js/videoRemote.js) of "Record with phone".
+ */
+
+/** Used where the app has no web address of its own (Capacitor: https://localhost). */
+const PUBLIC_APP_URL = "https://play.darttrainer.app/";
+
+/** Link the phone opens: record.html next to the running app's index page. */
+export function recorderURL(code, { href = location.href, native = !!window.Capacitor?.isNativePlatform?.() } = {}) {
+  const url = new URL("record.html", native ? PUBLIC_APP_URL : href);
+  url.searchParams.set("vidsession", code);
+  return url.href;
+}
+
+// MP4/H.264 first: every tablet (incl. iPad) plays it, and it is the only
+// format older iOS Safari records. WebM for browsers that can't record MP4.
+const MIME_CANDIDATES = ["video/mp4;codecs=avc1", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
+
+/** First recordable type, or "" = let MediaRecorder choose. */
+export function pickRecorderMime() {
+  return MIME_CANDIDATES.find(m => window.MediaRecorder?.isTypeSupported?.(m)) || "";
+}
+
+/** "video/mp4;codecs=…" → { type: "video/mp4", ext: "mp4" } */
+export function videoFormat(mime) {
+  return /mp4/i.test(mime || "") ? { type: "video/mp4", ext: "mp4" } : { type: "video/webm", ext: "webm" };
+}
+
+export const videoPath = (code, ext) => `dart_video_sessions/${code}.${ext}`;
+
+/** True if `path` is the recording of exactly this session. */
+export const isSessionVideoPath = (code, path) => path === videoPath(code, "mp4") || path === videoPath(code, "webm");

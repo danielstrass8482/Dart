@@ -19,6 +19,7 @@ import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject, listAll }
 import { initializeAppCheck, CustomProvider, ReCaptchaV3Provider, getToken }
   from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app-check.js";
 import { loadAllGames, markGamesDirty, clearGamesCache, isStatsGame } from "./gamesCache.js";
+import { videoPath } from "./videoSession.js";
 
 const fbCfg = window.FIREBASE_CONFIG;
 const app     = initializeApp(fbCfg);
@@ -331,25 +332,19 @@ function initDartDB(){
     async createVideoSession(code, data){
       await setDoc(doc(db,"dart_video_sessions",code), {...data, code, ts:Date.now(), status:"waiting"});
     },
-    async updateVideoSession(code, data){
-      return updateDoc(doc(db,"dart_video_sessions",code), data);
-    },
     watchVideoSession(code, cb){
       return onSnapshot(doc(db,"dart_video_sessions",code), snap=>{
         if(snap.exists()) cb(snap.data());
       });
     },
+    /** Removes the session doc and whatever the phone uploaded for it. */
     async deleteVideoSession(code){
+      await Promise.all(["mp4","webm"].map(ext=>deleteObject(ref(storage,videoPath(code,ext))).catch(()=>{})));
       try{ await fsDeleteDoc(doc(db,"dart_video_sessions",code)); }catch(e){}
     },
-    async uploadVideoBlob(code, blob){
-      const r=ref(storage,`dart_video_sessions/${code}.webm`);
-      await uploadBytes(r, blob, {contentType:"video/webm"});
-      return getDownloadURL(r);
-    },
-    async getVideoSessionURL(code){
-      try{ return await getDownloadURL(ref(storage,`dart_video_sessions/${code}.webm`)); }
-      catch(e){ return null; }
+    /** Download URL of a session's clip (.mp4 or .webm, as stored by the phone). */
+    async getVideoSessionURL(path){
+      return getDownloadURL(ref(storage,path));
     },
     // ── Tournaments ──────────────────────────────────────────────
     async saveTournament(data){

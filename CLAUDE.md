@@ -198,6 +198,13 @@ service cloud.firestore {
 
 ---
 
+## Handy-Aufnahme (Wurfanalyse, seit 2026-12-21) — `record.html`, `js/videoRemote.js`, `js/videoSession.js`
+- Tablet (`startVideoHostSession` in `js/app.js`) legt `dart_video_sessions/<code>` an und zeigt QR/Link `record.html?vidsession=<code>` neben der laufenden App (`recorderURL()`; in der Capacitor-App fest play.darttrainer.app)
+- Handy: eigene schlanke Seite (keine App-Shell, kein Splash, kein Service Worker, Firebase-Config wie `index.html`). Nutzt einen vorhandenen Login, sonst nicht gespeicherter Gast (`inMemoryPersistence`). MP4/H.264 bevorzugt (iOS), sonst WebM; Upload `dart_video_sessions/<code>.<mp4|webm>`, dann `status:"ready"` + `videoPath`
+- Tablet lädt den Clip per `fetch` als Blob (Cross-Origin-`<video>` würde das Canvas sperren; Bucket-CORS nötig), löscht danach Datei + Dokument (auch bei Abbrechen), startet die Analyse
+- `extractVideoFrames` wartet auf Metadaten und ermittelt die Dauer bei MediaRecorder-WebM (`Infinity`)
+- Test: `tests/phone-video.test.mjs` (Firebase-SDK als Stubs, alles Externe geblockt)
+
 ## Spielmodi
 | Modus | Logik |
 |---|---|

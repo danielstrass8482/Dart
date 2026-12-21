@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#08080A" />
+<meta name="robots" content="noindex" />
+<title>DARTTRAINER</title>
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="stylesheet" href="css/base.css" />
+<link rel="stylesheet" href="css/overlays.css" />
+<style>
+  /* Phone held sideways: the card must scroll, not get clipped (base.css hides overflow). */
+  html, body { height: auto; min-height: 100%; overflow: auto; }
+  #video-remote { height: auto; min-height: 100svh; align-items: center; justify-content: center; padding: 12px 0; }
+  .vr-preview { max-height: 45svh; }
+  .vr-btn:disabled { opacity: .5; }
+</style>
+<script>
+  // Same project config as index.html (tests/phone-video.test.mjs compares them).
+  window.FIREBASE_CONFIG = {
+    apiKey: "AIzaSyBCBiLvh7z9qysDw5OPlExzYIGJXbxMP34",
+    authDomain: "darttrainer-app-fed88.firebaseapp.com",
+    projectId: "darttrainer-app-fed88",
+    storageBucket: "darttrainer-app-fed88.firebasestorage.app",
+    messagingSenderId: "875969093013",
+    appId: "1:875969093013:web:55414edcd3751c99cd2a9c",
+    measurementId: "G-BCWLM4KH1Q"
+  };
+  window.FIREBASE_APP_CHECK_RECAPTCHA_KEY = "6LfnvD0tAAAAAEfzemNMBrltF8P4aTleGbkLnG9d";
+</script>
+</head>
+<body>
+<!-- Phone side of "Record with phone". Deliberately not the app: no splash,
+     login screen, onboarding or service worker that could cover the recorder. -->
+<main id="video-remote" class="screen active">
+  <div class="vr-card">
+    <div class="vr-title" data-i18n="vr_titel">WURFVIDEO AUFNEHMEN</div>
+    <div id="vr-game-info" style="font-size:12px;color:var(--dart-text-sec);margin-bottom:12px"></div>
+    <video id="vr-preview" class="vr-preview" muted autoplay playsinline style="display:none"></video>
+    <button class="vr-btn vr-btn-record" id="btn-vr-record" data-i18n="vr_aufnehmen" disabled>● AUFNEHMEN (max. 10s)</button>
+    <button class="vr-btn vr-btn-stop" id="btn-vr-stop" style="display:none">■ STOP</button>
+    <button class="vr-btn vr-btn-send" id="btn-vr-send" data-i18n="an_tablet_senden" style="display:none">📤 AN TABLET SENDEN</button>
+    <div class="vr-status" id="vr-status" data-i18n="vr_bereit">Bereit — Handy seitlich, Hüfthöhe</div>
+  </div>
+</main>
+<script type="module" src="js/videoRemote.js"></script>
+</body>
+</html>

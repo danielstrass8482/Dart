@@ -83,7 +83,7 @@ window.splashPromise = new Promise(function(resolve) {
 <div class="vidsession-backdrop" id="vidsession-backdrop">
   <div class="vidsession-modal">
     <div style="font-family:'Bebas Neue',sans-serif;font-size:18px;letter-spacing:2px;color:var(--dart-gold);margin-bottom:4px"><i data-lucide="smartphone" style="width:16px;height:16px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="mit_handy_aufnehmen">MIT HANDY AUFNEHMEN</span></div>
-    <div style="font-size:12px;color:var(--dart-text-sec);margin-bottom:12px" data-i18n="qr_hint">QR-Code scannen oder Code eingeben</div>
+    <div style="font-size:12px;color:var(--dart-text-sec);margin-bottom:12px" data-i18n="qr_hint">QR-Code mit dem Handy scannen</div>
     <img id="vidsession-qr-img" class="vidsession-qr" src="" alt="QR Code">
     <div class="vidsession-code" id="vidsession-code-display"></div>
     <div style="font-size:11px;color:var(--dart-text-muted);word-break:break-all;margin-bottom:8px" id="vidsession-url-display"></div>
@@ -883,22 +883,6 @@ window.splashPromise = new Promise(function(resolve) {
       <!-- Scoreboard for party games -->
       <div class="panel-box" id="party-scoreboard" style="flex:1;overflow-y:auto"></div>
       <button class="btn-next ok" id="party-next" style="display:none" data-i18n="naechster_spieler">NÄCHSTER SPIELER</button>
-    </div>
-  </div>
-</div>
-
-<!-- ═══════════════════════ VIDEO REMOTE SCREEN (Phone) ═══════════════════════ -->
-<div id="video-remote" class="screen" style="flex-direction:column">
-  <div class="vr-card">
-    <div class="vr-title"><i data-lucide="video" style="width:18px;height:18px;stroke-width:2;vertical-align:middle"></i> WURFVIDEO AUFNEHMEN</div>
-    <div id="vr-game-info" style="font-size:12px;color:var(--dart-text-sec);margin-bottom:12px"></div>
-    <div id="vr-camera-section">
-      <video id="vr-preview" class="vr-preview" muted playsinline style="display:none"></video>
-      <div id="vr-frames-info" style="font-size:11px;color:var(--dart-text-sec);margin-bottom:6px"></div>
-      <button class="vr-btn vr-btn-record" id="btn-vr-record"><i data-lucide="circle" style="width:16px;height:16px;stroke-width:2;vertical-align:middle;color:var(--dart-danger)"></i> AUFNEHMEN (max. 10s)</button>
-      <button class="vr-btn vr-btn-stop" id="btn-vr-stop" style="display:none"><i data-lucide="square" style="width:16px;height:16px;stroke-width:2;vertical-align:middle"></i> STOP</button>
-      <button class="vr-btn vr-btn-send" id="btn-vr-send" style="display:none"><i data-lucide="send" style="width:16px;height:16px;stroke-width:2;vertical-align:middle"></i> AN TABLET SENDEN</button>
-      <div class="vr-status" id="vr-status">Bereit — Handy seitlich, Hüfthöhe</div>
     </div>
   </div>
 </div>

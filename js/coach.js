@@ -442,6 +442,30 @@ export async function callCoach(prompt, outputEl, limitEl, btnEl){
 const FRAME_MAX_WIDTH=1024;
 const FRAME_JPEG_QUALITY=0.8;
 
+const VIDEO_WAIT_MS=10000;
+function waitForVideo(videoEl, event, done){
+  return new Promise((resolve,reject)=>{
+    const events=[event,"error"];
+    const finish=(err)=>{ clearTimeout(timer); events.forEach(ev=>videoEl.removeEventListener(ev,on)); err?reject(err):resolve(); };
+    const on=(e)=>{ if(e.type==="error") finish(new Error("video not playable")); else if(done()) finish(); };
+    const timer=setTimeout(()=>finish(new Error("video load timeout")),VIDEO_WAIT_MS);
+    events.forEach(ev=>videoEl.addEventListener(ev,on));
+    if(done()) finish();
+  });
+}
+
+/** Resolves once size and a finite duration are known. */
+async function prepareVideo(videoEl){
+  await waitForVideo(videoEl,"loadedmetadata",()=>videoEl.readyState>=1);
+  if(isFinite(videoEl.duration)) return;
+  // MediaRecorder WebM (Android/Chrome) has no duration in its header — the
+  // browser only learns it by seeking past the end.
+  videoEl.currentTime=1e101;
+  await waitForVideo(videoEl,"durationchange",()=>isFinite(videoEl.duration));
+  videoEl.currentTime=0;
+  await waitForVideo(videoEl,"seeked",()=>!videoEl.seeking);
+}
+
 /**
  * Extracts N frames from a video element as base64 JPEG strings.
  * @param {HTMLVideoElement} videoEl
@@ -449,28 +473,22 @@ const FRAME_JPEG_QUALITY=0.8;
  * @returns {Promise<Array<string>>}
  */
 export async function extractVideoFrames(videoEl, numFrames=5){
-  return new Promise((resolve)=>{
-    const canvas=document.createElement("canvas");
-    const ctx=canvas.getContext("2d");
-    const duration=videoEl.duration;
-    const frames=[];
-    let extracted=0;
-    // Wide enough to judge the grip (fingers on the barrel); small videos are never upscaled.
-    const scale=Math.min(1, FRAME_MAX_WIDTH/videoEl.videoWidth);
-    canvas.width=Math.round(videoEl.videoWidth*scale);
-    canvas.height=Math.round(videoEl.videoHeight*scale);
-    const times=Array.from({length:numFrames},(_,i)=>duration*(i/(numFrames-1||1))*0.95);
-    function extractFrame(idx){ if(idx>=times.length){ resolve(frames); return; } videoEl.currentTime=times[idx]; }
-    videoEl.addEventListener("seeked",function onSeeked(){
-      ctx.drawImage(videoEl,0,0,canvas.width,canvas.height);
-      const dataUrl=canvas.toDataURL("image/jpeg",FRAME_JPEG_QUALITY);
-      frames.push(dataUrl.split(",")[1]);
-      extracted++;
-      if(extracted<times.length) extractFrame(extracted);
-      else{ videoEl.removeEventListener("seeked",onSeeked); resolve(frames); }
-    });
-    extractFrame(0);
-  });
+  await prepareVideo(videoEl);
+  const canvas=document.createElement("canvas");
+  const ctx=canvas.getContext("2d");
+  const duration=videoEl.duration;
+  // Wide enough to judge the grip (fingers on the barrel); small videos are never upscaled.
+  const scale=Math.min(1, FRAME_MAX_WIDTH/videoEl.videoWidth);
+  canvas.width=Math.round(videoEl.videoWidth*scale);
+  canvas.height=Math.round(videoEl.videoHeight*scale);
+  const frames=[];
+  for(let i=0;i<numFrames;i++){
+    videoEl.currentTime=duration*(i/(numFrames-1||1))*0.95;
+    await waitForVideo(videoEl,"seeked",()=>!videoEl.seeking);
+    ctx.drawImage(videoEl,0,0,canvas.width,canvas.height);
+    frames.push(canvas.toDataURL("image/jpeg",FRAME_JPEG_QUALITY).split(",")[1]);
+  }
+  return frames;
 }
 
 /**

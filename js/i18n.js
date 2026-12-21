@@ -537,6 +537,16 @@ export const translations = {
     upload_fertig: "✅ Fertig! Das Tablet analysiert jetzt.",
     video_gesendet: "✅ Gesendet",
     an_tablet_senden: "📤 AN TABLET SENDEN",
+    vr_titel: "WURFVIDEO AUFNEHMEN",
+    vr_aufnehmen: "● AUFNEHMEN (max. 10s)",
+    vr_bereit: "Bereit — Handy seitlich, Hüfthöhe",
+    vr_kein_code: "Kein Code im Link — QR-Code am Tablet erneut scannen.",
+    vr_session_unbekannt: "Code abgelaufen — am Tablet neuen QR-Code öffnen und scannen.",
+    vr_verbindung_fehler: "Keine Verbindung zum Tablet: ",
+    vr_timeout: "Zeitüberschreitung — bitte erneut versuchen.",
+    vr_nicht_unterstuetzt: "Dieser Browser kann nicht aufnehmen — Link in Safari oder Chrome öffnen.",
+    video_wird_empfangen: "📥 Video wird empfangen…",
+    video_empfang_fehler: "Video konnte nicht geladen werden — bitte abbrechen und neu starten.",
     // Voice-Studio
     voice_freischalten: "FREISCHALTEN",
     voice_pflichtfelder: "Name und Voice ID sind Pflichtfelder.",
@@ -588,7 +598,7 @@ export const translations = {
     health_muede: "😴 Müde",
 
     // Video-Modal / Analyse
-    qr_hint: "QR-Code scannen oder Code eingeben",
+    qr_hint: "QR-Code mit dem Handy scannen",
     coach_analyse_titel: "COACH-ANALYSE",
     coach_analyse_starten: "COACH-ANALYSE STARTEN",
     video_hint: "Kurzes Video (3–5 Sek.) — von der Seite, Hüfthöhe, Wurfhand gut sichtbar.",
@@ -1142,6 +1152,16 @@ export const translations = {
     upload_fertig: "✅ Done! The tablet is now analyzing.",
     video_gesendet: "✅ Sent",
     an_tablet_senden: "📤 SEND TO TABLET",
+    vr_titel: "RECORD THROW VIDEO",
+    vr_aufnehmen: "● RECORD (max. 10s)",
+    vr_bereit: "Ready — phone sideways, hip height",
+    vr_kein_code: "No code in the link — scan the QR code on the tablet again.",
+    vr_session_unbekannt: "Code expired — open a new QR code on the tablet and scan it.",
+    vr_verbindung_fehler: "No connection to the tablet: ",
+    vr_timeout: "Timed out — please try again.",
+    vr_nicht_unterstuetzt: "This browser cannot record — open the link in Safari or Chrome.",
+    video_wird_empfangen: "📥 Receiving video…",
+    video_empfang_fehler: "Could not load the video — please cancel and start again.",
     // Voice studio
     voice_freischalten: "UNLOCK",
     voice_pflichtfelder: "Name and Voice ID are required.",
@@ -1193,7 +1213,7 @@ export const translations = {
     health_muede: "😴 Tired",
 
     // Video modal / analysis
-    qr_hint: "Scan QR code or enter code",
+    qr_hint: "Scan the QR code with your phone",
     coach_analyse_titel: "COACH ANALYSIS",
     coach_analyse_starten: "START COACH ANALYSIS",
     video_hint: "Short video (3–5 sec) — from the side, hip height, throwing hand clearly visible.",

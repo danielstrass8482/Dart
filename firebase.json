@@ -6,7 +6,6 @@
       "**/.*",
       "**/node_modules/**",
       "functions/**",
-      "dart.html",
       "scripts/**",
       "qa/**",
       "tests/**",

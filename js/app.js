@@ -10,6 +10,7 @@ import { t, setLang, getLang, applyTranslations, SUPPORTED_LANGS } from './i18n.
 import { showAlert } from './modal.js';
 import { escapeHtml } from './util.js';
 import { initPWA } from './pwa.js';
+import { recorderURL, isSessionVideoPath } from './videoSession.js';
 
 // Sicherstellen dass window.t gesetzt ist (für inline onclick-Handler in HTML)
 window.t = t;
@@ -1338,26 +1339,49 @@ document.getElementById("btn-video-analyze").addEventListener("click",async()=>{
 });
 
 // ── Second Screen (Video Session) ────────────────────────────────
-const APP_URL="https://danielstrass8482.github.io/Dart/dart.html";
-let _videoSessionUnsubscribe=null, _videoSessionCode=null, _videoSessionAnalyzeCb=null;
+// Tablet side; the phone runs record.html (js/videoRemote.js).
+let _videoSessionUnsubscribe=null, _videoSessionCode=null, _videoObjectURL=null;
+
+function setVideoSessionStatus(text, ok=false){
+  const el=document.getElementById("vidsession-status");
+  el.textContent=text; el.className=ok?"vidsession-status connected":"vidsession-status";
+}
 
 async function startVideoHostSession(analyzeCb){
   if(!window.dartDB){ await showAlert(t('db_nicht_bereit')); return; }
-  const code=Math.random().toString(36).substring(2,6).toUpperCase();
-  _videoSessionCode=code; _videoSessionAnalyzeCb=analyzeCb;
-  await window.dartDB.createVideoSession(code, {});
-  const url=`${APP_URL}?vidsession=${code}`;
+  const code=Math.random().toString(36).substring(2,6).toUpperCase().padEnd(4,"X");
+  try{ await window.dartDB.createVideoSession(code, {}); }
+  catch(e){ await showAlert(t('fehler_prefix')+e.message); return; }
+  if(_videoSessionUnsubscribe) _videoSessionUnsubscribe();
+  _videoSessionCode=code;
+  const url=recorderURL(code);
   const qrUrl=`https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=000000&bgcolor=ffffff&data=${encodeURIComponent(url)}`;
   document.getElementById("vidsession-code-display").textContent=code;
   document.getElementById("vidsession-qr-img").src=qrUrl;
   document.getElementById("vidsession-url-display").textContent=url;
-  document.getElementById("vidsession-status").textContent=t('warte_auf_handy');
-  document.getElementById("vidsession-status").className="vidsession-status";
+  setVideoSessionStatus(t('warte_auf_handy'));
   document.getElementById("vidsession-backdrop").classList.add("visible");
-  if(_videoSessionUnsubscribe) _videoSessionUnsubscribe();
+  let receiving=false;
   _videoSessionUnsubscribe=window.dartDB.watchVideoSession(code, async(data)=>{
-    if(data.status==="connected"){ document.getElementById("vidsession-status").textContent=t('handy_verbunden'); document.getElementById("vidsession-status").className="vidsession-status connected"; }
-    if(data.status==="ready"&&data.videoPath){ cancelVideoSession(false); const videoUrl=await window.dartDB.getVideoSessionURL(code); if(videoUrl&&analyzeCb) analyzeCb(videoUrl); window.dartDB.deleteVideoSession(code).catch(()=>{}); }
+    if(_videoSessionCode!==code||receiving) return;
+    if(data.status==="connected") setVideoSessionStatus(t('handy_verbunden'), true);
+    if(data.status!=="ready"||!isSessionVideoPath(code, data.videoPath)) return;
+    receiving=true;
+    setVideoSessionStatus(t('video_wird_empfangen'), true);
+    let blob=null;
+    try{
+      // Load the clip into memory: a cross-origin <video> src would taint the
+      // canvas the analysis frames are drawn on.
+      const res=await fetch(await window.dartDB.getVideoSessionURL(data.videoPath));
+      if(!res.ok) throw new Error("HTTP "+res.status);
+      blob=await res.blob();
+    }catch(e){ console.warn("video session download:", e); }
+    if(_videoSessionCode!==code) return; // cancelled meanwhile
+    if(!blob){ setVideoSessionStatus(t('video_empfang_fehler')); return; }
+    cancelVideoSession(true); // closes the dialog, deletes clip + session
+    if(_videoObjectURL) URL.revokeObjectURL(_videoObjectURL);
+    _videoObjectURL=URL.createObjectURL(blob);
+    analyzeCb(_videoObjectURL);
   });
 }
 
@@ -1370,53 +1394,6 @@ window.cancelVideoSession=function(cleanup=true){
 
 document.getElementById("btn-video-phone-winner").addEventListener("click",()=>startVideoHostSession(async(videoUrl)=>{ const videoEl=document.getElementById("video-preview"); videoEl.src=videoUrl; videoEl.load(); document.getElementById("video-preview-wrap").style.display=""; document.getElementById("video-frames-info").textContent=t('video_vom_handy'); document.getElementById("btn-video-analyze").style.display=""; document.getElementById("btn-video-analyze").click(); }));
 document.getElementById("btn-video-phone-analyse").addEventListener("click",()=>startVideoHostSession(async(videoUrl)=>{ const videoEl=document.getElementById("video-preview-analyse-tab"); videoEl.src=videoUrl; videoEl.load(); document.getElementById("video-preview-wrap-analyse-tab").style.display=""; document.getElementById("video-frames-info-analyse-tab").textContent=t('video_vom_handy'); document.getElementById("btn-video-analyze-analyse-tab").style.display=""; document.getElementById("btn-video-analyze-analyse-tab").click(); }));
-
-// ── Video Remote (Phone) ──────────────────────────────────────────
-let vrMediaStream=null, vrMediaRecorder=null, vrRecordedChunks=[], vrVideoBlob=null, vrSessionCode=null;
-
-async function initVideoRemote(code){
-  vrSessionCode=code; showScreen("video-remote");
-  const signalConnected=async()=>{ try{ await window.dartDB?.updateVideoSession(code,{status:"connected"}); }catch(e){} document.getElementById("vr-game-info").textContent=t('tablet_wartet').replace('{code}',code); };
-  if(window.dartDB) signalConnected(); else window.addEventListener("dbReady",()=>signalConnected(),{once:true});
-  document.getElementById("btn-vr-record").addEventListener("click",startVrRecording);
-  document.getElementById("btn-vr-send").addEventListener("click",sendVrVideo);
-}
-
-async function startVrRecording(){
-  const recordBtn=document.getElementById("btn-vr-record"),stopBtn=document.getElementById("btn-vr-stop"),sendBtn=document.getElementById("btn-vr-send"),preview=document.getElementById("vr-preview"),status=document.getElementById("vr-status");
-  try{
-    vrMediaStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1280},height:{ideal:720}},audio:false});
-    preview.srcObject=vrMediaStream; preview.style.display=""; preview.play();
-    recordBtn.style.display="none"; stopBtn.style.display=""; sendBtn.style.display="none"; vrVideoBlob=null;
-    vrRecordedChunks=[]; vrMediaRecorder=new MediaRecorder(vrMediaStream,{mimeType:"video/webm"});
-    vrMediaRecorder.ondataavailable=e=>{ if(e.data.size>0) vrRecordedChunks.push(e.data); };
-    vrMediaRecorder.onstop=()=>{ vrVideoBlob=new Blob(vrRecordedChunks,{type:"video/webm"}); const url=URL.createObjectURL(vrVideoBlob); preview.srcObject=null; preview.src=url; vrMediaStream.getTracks().forEach(tk=>tk.stop()); stopBtn.style.display="none"; recordBtn.style.display=""; recordBtn.textContent=t('aufnahme_neu'); sendBtn.style.display=""; status.textContent=t('aufnahme_vorschau'); };
-    vrMediaRecorder.start(); let countdown=10; status.textContent=`${t('aufnahme_laeuft')} (${countdown}s)`;
-    const timer=setInterval(()=>{ countdown--; status.textContent=`${t('aufnahme_laeuft')} (${countdown}s)`; stopBtn.textContent=`⏹ STOP (${countdown}s)`; if(countdown<=0){ clearInterval(timer); if(vrMediaRecorder?.state==="recording") vrMediaRecorder.stop(); } },1000);
-    stopBtn.onclick=()=>{ clearInterval(timer); if(vrMediaRecorder?.state==="recording") vrMediaRecorder.stop(); };
-  }catch(err){ status.textContent=t('kamera_fehler')+err.message; }
-}
-
-async function sendVrVideo(){
-  if(!vrVideoBlob||!vrSessionCode) return;
-  const sendBtn=document.getElementById("btn-vr-send"),status=document.getElementById("vr-status");
-  sendBtn.disabled=true; sendBtn.textContent=t('wird_hochgeladen'); status.textContent=t('upload_laeuft');
-  try{
-    await window.dartDB.uploadVideoBlob(vrSessionCode,vrVideoBlob);
-    await window.dartDB.updateVideoSession(vrSessionCode,{status:"ready",videoPath:`dart_video_sessions/${vrSessionCode}.webm`});
-    status.textContent=t('upload_fertig'); sendBtn.textContent=t('video_gesendet');
-    document.getElementById("btn-vr-record").style.display="none";
-  }catch(e){ status.textContent=t('fehler_prefix')+e.message; sendBtn.disabled=false; sendBtn.textContent=t('an_tablet_senden'); }
-}
-
-// ── URL param detection ───────────────────────────────────────────
-(function detectVidSession(){
-  const code=new URLSearchParams(window.location.search).get("vidsession");
-  if(!code) return;
-  document.querySelectorAll(".screen").forEach(s=>{ if(s.id!=="video-remote") s.style.display="none"; });
-  const doInit=()=>initVideoRemote(code.toUpperCase());
-  if(window.dartDB) doInit(); else window.addEventListener("dbReady",doInit,{once:true});
-})();
 
 // ── Analyse tab ───────────────────────────────────────────────────
 let analyseSelectedPlayer=null;
