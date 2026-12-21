@@ -109,6 +109,69 @@ export function recordVideoCoachUsage(){
   return count;
 }
 
+const DRIFT_BOARD=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+const DRIFT_VERT_TOL=15; // board units (viewBox 440) = about 8 mm
+
+/**
+ * Neighbours of a target number as the player sees them facing the board:
+ * "left"/"right" is the physical (screen) side, i.e. the side of the neighbour
+ * segment on the x axis — NOT the board's rotation direction. DRIFT_BOARD runs
+ * clockwise from 20, so in the upper half the clockwise neighbour is right,
+ * in the lower half it is left. 20: 5 left / 1 right; 19: 7 left / 3 right;
+ * 3: 19 left / 17 right. 6 and 11 (3 and 9 o'clock): the neighbours sit above
+ * and below the target, there is no left/right — both null (up/down covers it).
+ */
+export function driftNeighbors(num){
+  const i=DRIFT_BOARD.indexOf(num);
+  const cw=DRIFT_BOARD[(i+1)%20], ccw=DRIFT_BOARD[(i+19)%20];
+  const ang=(-90+i*18)*Math.PI/180;
+  const cwDx=-Math.sin(ang); // x component of the clockwise direction on screen (+ = right)
+  if(cwDx>0.2) return { leftNum:ccw, rightNum:cw };
+  if(cwDx<-0.2) return { leftNum:cw, rightNum:ccw };
+  return { leftNum:null, rightNum:null };
+}
+
+/**
+ * Left/right/up/down shares (% of all valid throws) relative to the target.
+ * Left/right = throws landing in the neighbour segment. Up/down = physical
+ * vertical (screen y, the player's view) relative to the middle of the
+ * target's triple ring, not to the centre of the throws themselves.
+ */
+export function driftCore(validThrows, nonMiss, topSegNum, getSegNum){
+  const {leftNum,rightNum}=driftNeighbors(topSegNum);
+  const tot=Math.max(validThrows.length,1);
+  const pct=n=>Math.round(n/tot*100);
+  const ang=(-90+DRIFT_BOARD.indexOf(topSegNum)*18)*Math.PI/180;
+  const refY=210+(100+115)/2*Math.sin(ang); // CY + mid triple radius (js/board.js)
+  return {
+    leftNum, rightNum,
+    leftPct:leftNum==null?0:pct(nonMiss.filter(p=>getSegNum(p.l)===leftNum).length),
+    rightPct:rightNum==null?0:pct(nonMiss.filter(p=>getSegNum(p.l)===rightNum).length),
+    highPct:pct(validThrows.filter(p=>p.y<refY-DRIFT_VERT_TOL).length),
+    lowPct:pct(validThrows.filter(p=>p.y>refY+DRIFT_VERT_TOL).length)
+  };
+}
+
+/**
+ * Whole-match figures of one player from state.cfg.legStatsHistory legs
+ * (X01): Ø per visit pooled over all visits (= darts-weighted, 3 darts per
+ * visit; same as the TOTAL chip), checkouts summed, First-9 over the first
+ * three visits of every leg.
+ */
+export function matchTotalsForPlayer(legs, i){
+  const turns=legs.flatMap(l=>l.turnScores?.[i]||[]);
+  const r1=v=>Math.round(v*10)/10;
+  const first=legs.flatMap(l=>(l.turnScores?.[i]||[]).length>=3?l.turnScores[i].slice(0,3):[]);
+  return {
+    legs:legs.length,
+    avg3:turns.length?r1(turns.reduce((a,b)=>a+b,0)/turns.length):0,
+    best3:turns.length?Math.max(...turns):0,
+    checkoutAtt:legs.reduce((a,l)=>a+(l.checkoutAttempts?.[i]||0),0),
+    checkoutHit:legs.reduce((a,l)=>a+(l.checkoutHits?.[i]||0),0),
+    first9:first.length?r1(first.reduce((a,b)=>a+b,0)/first.length):null
+  };
+}
+
 /**
  * Builds the coach analysis prompt.
  * @param {Object|null} stats
@@ -209,7 +272,6 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
       .flatMap(g=>(g.players||[]).filter(p=>p.id===playerId).flatMap(p=>p.scatter||[]))
       .filter(p=>p.x!=null&&p.y!=null&&!isNaN(p.x)&&!isNaN(p.y));
     if(scatter.length>=5){
-      const BOARD=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
       const getSegNum=l=>{
         if(!l||l==='Miss'||l==='↩') return null;
         if(l==='Bull'||l==='Bull 25') return 0;
@@ -224,15 +286,9 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
       const topSegNum=sorted.length?parseInt(sorted[0][0]):20;
       const topPct=Math.round(sorted.length?sorted[0][1]/Math.max(validThrows.length,1)*100:0);
       const topSegLabel=`T${topSegNum}`;
-      const tIdx=BOARD.indexOf(topSegNum);
-      const leftNum=BOARD[(tIdx+1)%20];
-      const rightNum=BOARD[(tIdx+19)%20];
-      const leftPct=Math.round(nonMiss.filter(p=>getSegNum(p.l)===leftNum).length/Math.max(validThrows.length,1)*100);
-      const rightPct=Math.round(nonMiss.filter(p=>getSegNum(p.l)===rightNum).length/Math.max(validThrows.length,1)*100);
+      const {leftNum,rightNum,leftPct,rightPct,highPct,lowPct}=driftCore(validThrows,nonMiss,topSegNum,getSegNum);
       const cx=Math.round(scatter.reduce((s,p)=>s+p.x,0)/scatter.length);
       const cy=Math.round(scatter.reduce((s,p)=>s+p.y,0)/scatter.length);
-      const highPct=Math.round(validThrows.filter(p=>p.y<cy-15).length/Math.max(validThrows.length,1)*100);
-      const lowPct=Math.round(validThrows.filter(p=>p.y>cy+15).length/Math.max(validThrows.length,1)*100);
       const radius=Math.round(scatter.reduce((s,p)=>s+Math.sqrt((p.x-cx)**2+(p.y-cy)**2),0)/scatter.length);
 
       lines.push("", de?"=== TREFFERBILD-ANALYSE (letzte 5 Spiele) ===":"=== THROW PATTERN ANALYSIS (last 5 games) ===");
@@ -242,17 +298,17 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
 
       if(de){
         lines.push(`\nZielsegment-Erkennung:\nStandard ist Triple 20. Wenn ${topSegLabel} nicht T20 ist und ${topPct}% über 40%: schreibe "Es sieht aus als würfst du primär auf ${topSegLabel} — ich nehme das als Referenz für diese Analyse."`);
-        lines.push(`\nDrift-Analyse relativ zum Zielsegment:`);
-        lines.push(`Links-Drift (${leftPct}% auf T${leftNum}):\n- über 30%: "Deutliche Links-Drift auf T${leftNum} (${leftPct}%). Mögliche Ursachen: Ellbogen zu weit innen, Körper dreht beim Abwurf nach links. Das ist ein klares Technik-Thema das gezieltes Training erfordert."\n- 10 bis 30%: "Leichte Links-Drift (${leftPct}%). Beobachte ob dein Ellbogen beim Abwurf nach innen zieht."\n- unter 10%: nicht erwähnen.`);
-        lines.push(`Rechts-Drift (${rightPct}% auf T${rightNum}):\n- über 30%: "Deutliche Rechts-Drift auf T${rightNum} (${rightPct}%). Mögliche Ursachen: Abwurf zu früh, Handgelenk klappt seitlich weg."\n- 10 bis 30%: "Rechts-Drift (${rightPct}%). Möglicherweise löst du den Dart einen Moment zu früh."\n- unter 10%: nicht erwähnen.`);
+        lines.push(`\nDrift-Analyse relativ zum Zielsegment (links/rechts = aus Sicht des Spielers vor der Scheibe; Ursachen gelten für Rechtshänder):`);
+        if(leftNum!=null) lines.push(`Links-Drift (${leftPct}% auf T${leftNum}):\n- über 30%: "Deutliche Links-Drift auf T${leftNum} (${leftPct}%). Mögliche Ursachen: Ellbogen zu weit innen, Körper dreht beim Abwurf nach links. Das ist ein klares Technik-Thema das gezieltes Training erfordert."\n- 10 bis 30%: "Leichte Links-Drift (${leftPct}%). Beobachte ob dein Ellbogen beim Abwurf nach innen zieht."\n- unter 10%: nicht erwähnen.`);
+        if(leftNum!=null) lines.push(`Rechts-Drift (${rightPct}% auf T${rightNum}):\n- über 30%: "Deutliche Rechts-Drift auf T${rightNum} (${rightPct}%). Mögliche Ursachen: Abwurf zu früh, Handgelenk klappt seitlich weg."\n- 10 bis 30%: "Rechts-Drift (${rightPct}%). Möglicherweise löst du den Dart einen Moment zu früh."\n- unter 10%: nicht erwähnen.`);
         lines.push(`Oben-Drift (${highPct}% im Single-Ring oder darüber):\n- über 30%: "Deutliche Tendenz zu hoch (${highPct}%). Followthrough zu steil oder Abwurf-Winkel zu aggressiv."\n- 10 bis 30%: "Leicht zu hoch (${highPct}%) — prüfe ob dein Followthrough wirklich zum Triple zeigt."\n- unter 10%: nicht erwähnen.`);
         lines.push(`Unten-Drift (${lowPct}% unter Zielsegment):\n- über 30%: "Deutliche Tendenz zu tief (${lowPct}%). Dart wird zu früh losgelassen."\n- 10 bis 30%: "Leicht zu tief (${lowPct}%) — Loslasse-Zeitpunkt prüfen."\n- unter 10%: nicht erwähnen.`);
         lines.push(`Streuung:\n- unter 30px: "Sehr präzises Wurfbild — du triffst konsistent im Zielsegment."\n- 30 bis 60px: "Gute Konsistenz mit normalem Streuradius."\n- 60 bis 100px: "Mittlere Streuung — Rhythmus und Standfestigkeit prüfen."\n- über 100px: "Große Streuung — hier liegt das größte Verbesserungspotenzial."\nStreuungsradius: ${radius}px`);
       } else {
         lines.push(`\nTarget detection:\nDefault is Triple 20. If ${topSegLabel} is not T20 and ${topPct}% is above 40%: write "It looks like you're primarily aiming at ${topSegLabel} — using that as reference."`);
-        lines.push(`\nDrift analysis relative to target segment:`);
-        lines.push(`Left drift (${leftPct}% on T${leftNum}):\n- above 30%: "Significant left drift to T${leftNum} (${leftPct}%). Likely causes: elbow too far inward, body rotating left on release. This is a clear technique issue requiring focused training."\n- 10 to 30%: "Slight left drift (${leftPct}%). Watch if your elbow pulls inward on release."\n- below 10%: skip.`);
-        lines.push(`Right drift (${rightPct}% on T${rightNum}):\n- above 30%: "Significant right drift to T${rightNum} (${rightPct}%). Likely causes: releasing too early, wrist flicking sideways."\n- 10 to 30%: "Slight right drift (${rightPct}%). You may be releasing the dart a moment too early."\n- below 10%: skip.`);
+        lines.push(`\nDrift analysis relative to target segment (left/right = as seen by the player facing the board; causes assume a right-handed player):`);
+        if(leftNum!=null) lines.push(`Left drift (${leftPct}% on T${leftNum}):\n- above 30%: "Significant left drift to T${leftNum} (${leftPct}%). Likely causes: elbow too far inward, body rotating left on release. This is a clear technique issue requiring focused training."\n- 10 to 30%: "Slight left drift (${leftPct}%). Watch if your elbow pulls inward on release."\n- below 10%: skip.`);
+        if(leftNum!=null) lines.push(`Right drift (${rightPct}% on T${rightNum}):\n- above 30%: "Significant right drift to T${rightNum} (${rightPct}%). Likely causes: releasing too early, wrist flicking sideways."\n- 10 to 30%: "Slight right drift (${rightPct}%). You may be releasing the dart a moment too early."\n- below 10%: skip.`);
         lines.push(`High drift (${highPct}% in single ring or above):\n- above 30%: "Consistent tendency to throw high (${highPct}%). Follow-through too steep or release angle too aggressive."\n- 10 to 30%: "Slightly high (${highPct}%) — check if your follow-through actually points at the triple."\n- below 10%: skip.`);
         lines.push(`Low drift (${lowPct}% below target):\n- above 30%: "Consistent tendency to throw low (${lowPct}%). Dart released too early."\n- 10 to 30%: "Slightly low (${lowPct}%) — check your release timing."\n- below 10%: skip.`);
         lines.push(`Scatter radius:\n- below 30px: "Very precise throw pattern — highly consistent."\n- 30 to 60px: "Good consistency with normal scatter radius."\n- 60 to 100px: "Moderate scatter — check rhythm and stance stability."\n- above 100px: "Wide scatter — biggest improvement potential here."\nScatter radius: ${radius}px`);
@@ -309,7 +365,10 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
   }
 
   if(sessionStats){
-    lines.push("", de ? "=== LETZTE PARTIE ===" : "=== LAST GAME ===");
+    const ml=sessionStats.players?.[0]?.matchLegs;
+    lines.push("", ml>1
+      ? (de ? `=== GESAMTES MATCH (alle ${ml} Legs) ===` : `=== WHOLE MATCH (all ${ml} legs) ===`)
+      : (de ? "=== LETZTE PARTIE ===" : "=== LAST GAME ==="));
     lines.push(de
       ? `Modus: ${sessionStats.mode}, Runden: ${sessionStats.rounds}`
       : `Mode: ${sessionStats.mode}, Rounds: ${sessionStats.rounds}`);
@@ -405,13 +464,16 @@ export async function callClaudeViaProxy(messages){
  * @param {HTMLElement} outputEl
  * @param {HTMLElement|null} limitEl
  * @param {HTMLButtonElement} btnEl
+ * @returns {Promise<string|null>} the coach's answer text after a successful
+ *   request with a non-empty answer, otherwise null (limit reached, 429/503,
+ *   request error, empty answer) — callers save to the history only on a string.
  */
 export async function callCoach(prompt, outputEl, limitEl, btnEl){
   const left = coachCallsLeft();
   if(left<=0){
     outputEl.innerHTML=`<div class="coach-box"><div class="coach-header"><i data-lucide="brain" style="width:14px;height:14px;stroke-width:2;vertical-align:middle"></i> COACH</div>${t('coach_limit_tag_msg').replace('{n}',COACH_DAILY_LIMIT)}</div>`; window.refreshIcons?.();
     btnEl.disabled=true;
-    return;
+    return null;
   }
   btnEl.disabled=true;
   btnEl.textContent=t('coach_analysiere');
@@ -425,22 +487,24 @@ export async function callCoach(prompt, outputEl, limitEl, btnEl){
     if(limitEl) limitEl.textContent=`${newLeft} / ${COACH_DAILY_LIMIT} ${t('coach_limit')} ${t('coach_verbleibend')}`;
     btnEl.innerHTML=`<i data-lucide="brain" style="width:16px;height:16px;stroke-width:2;vertical-align:middle"></i> ${t('coach_neue_analyse')}`; window.refreshIcons?.();
     btnEl.disabled = newLeft<=0;
+    return (data.content?.[0]?.text||"").trim()?data.content[0].text:null;
   }catch(e){
     if(e.status===429){
       const d=e.data||{};
       outputEl.innerHTML=`<div class="coach-box" style="border-color:var(--dart-warning)"><div class="coach-header" style="color:var(--dart-warning)"><i data-lucide="brain" style="width:14px;height:14px;stroke-width:2;vertical-align:middle"></i> ${t('coach_limit_erreicht')}</div>${t('coach_bereits_genutzt').replace('{used}',d.used??'?').replace('{limit}',d.limit??10)}<br><small style="color:var(--dart-text-muted)">${t('reset_mitternacht')}</small></div>`; window.refreshIcons?.();
       btnEl.disabled=true;
-      return;
+      return null;
     }
     if(e.status===503){
       outputEl.innerHTML=`<div class="coach-box"><div class="coach-header"><i data-lucide="brain" style="width:14px;height:14px;stroke-width:2;vertical-align:middle"></i> COACH</div><span style="color:var(--dart-text-muted)">${t('coach_nicht_verfuegbar')}</span></div>`; window.refreshIcons?.();
       btnEl.disabled=false;
       btnEl.innerHTML=`<i data-lucide="brain" style="width:16px;height:16px;stroke-width:2;vertical-align:middle"></i> ${t('coach_analyse')}`; window.refreshIcons?.();
-      return;
+      return null;
     }
     outputEl.innerHTML=`<div class="coach-box" style="border-color:var(--dart-danger)">${t('fehler_prefix')}${e.message}</div>`;
     btnEl.disabled=false;
     btnEl.innerHTML=`<i data-lucide="brain" style="width:16px;height:16px;stroke-width:2;vertical-align:middle"></i> ${t('coach_analyse')}`; window.refreshIcons?.();
+    return null;
   }
 }
 
@@ -504,7 +568,6 @@ export async function extractVideoFrames(videoEl, numFrames=5){
  */
 export function computeScatterDrift(allGames, playerId){
   if(!allGames||!playerId) return null;
-  const BOARD=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
   const getSegNum=l=>{
     if(!l||l==='Miss'||l==='↩') return null;
     if(l==='Bull'||l==='Bull 25') return 0;
@@ -521,19 +584,12 @@ export function computeScatterDrift(allGames, playerId){
   nonMiss.forEach(p=>{const n=getSegNum(p.l); if(n!==null&&n!==0) segCounts[n]=(segCounts[n]||0)+1;});
   const sorted=Object.entries(segCounts).sort((a,b)=>b[1]-a[1]);
   const topSegNum=sorted.length?parseInt(sorted[0][0]):20;
-  const tIdx=BOARD.indexOf(topSegNum);
-  const leftNum=BOARD[(tIdx+1)%20];
-  const rightNum=BOARD[(tIdx+19)%20];
-  const cy=Math.round(scatter.reduce((s,p)=>s+p.y,0)/scatter.length);
-  const tot=Math.max(validThrows.length,1);
+  const {leftNum,rightNum,leftPct,rightPct,highPct,lowPct}=driftCore(validThrows,nonMiss,topSegNum,getSegNum);
   return {
     topSegment:`T${topSegNum}`,
-    leftNeighbor:`T${leftNum}`,
-    rightNeighbor:`T${rightNum}`,
-    leftPct:Math.round(nonMiss.filter(p=>getSegNum(p.l)===leftNum).length/tot*100),
-    rightPct:Math.round(nonMiss.filter(p=>getSegNum(p.l)===rightNum).length/tot*100),
-    highPct:Math.round(validThrows.filter(p=>p.y<cy-15).length/tot*100),
-    lowPct:Math.round(validThrows.filter(p=>p.y>cy+15).length/tot*100)
+    leftNeighbor:leftNum==null?null:`T${leftNum}`,
+    rightNeighbor:rightNum==null?null:`T${rightNum}`,
+    leftPct, rightPct, highPct, lowPct
   };
 }
 

@@ -25,6 +25,20 @@ export function setStatsRange(r){ statsRange = r; }
 export function setStatsFrom(f){ statsFrom = f; }
 export function setStatsTo(t){ statsTo = t; }
 export function setAllGamesCache(g){ allGamesCache = g; }
+
+/**
+ * Makes sure allGamesCache holds the user's games (trend/drift data for the
+ * coach) without the statistics tab having been opened. Uses the same loader
+ * as the tab (js/gamesCache.js): in-session repeat = 0 reads, otherwise only
+ * the top-up of the last days. Never throws — on failure the old cache stays.
+ * @returns {Promise<Array>} allGamesCache
+ */
+export async function ensureGamesLoaded(){
+  if(!window.dartDB?.loadStats) return allGamesCache;
+  try{ allGamesCache = await window.dartDB.loadStats(); }
+  catch(e){ console.warn("coach: games not loaded:",e); }
+  return allGamesCache;
+}
 export function setStatsContext(c){ statsContext = c; }
 
 /**

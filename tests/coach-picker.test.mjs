@@ -62,6 +62,7 @@ await page.evaluate(async () => {
     games.push({ ts: 1000 - n, mode: "501", playerIds: ["pid-b"], players: [{ id: "pid-b", avg3: 77, scatter: scatter("5") }] });
   }
   setAllGamesCache(games);
+  window.dartDB.loadStats = async () => games; // coach reloads trend data on demand
   window.__history = [];
   window.__players = [{ id: "pid-a", name: "Sam", stats: { avgPerTurn: 11.1 } }, { id: "pid-b", name: "Sam", stats: { avgPerTurn: 22.2 } }];
   window.dartDB.loadPlayers = async () => window.__players;
@@ -130,7 +131,7 @@ const isPromptOf = (prompt, who, { stats = true } = {}) => {
   const stored = who === "b" ? "22.2" : "11.1";
   return prompt.includes(`Ø Aufnahme: ${mine} `) && !prompt.includes(`Ø Aufnahme: ${other} `) && (!stats || prompt.includes(`Ø Aufnahme (gesamt): ${stored}\n`));
 };
-const lastGame = (prompt) => prompt.split("=== LETZTE PARTIE ===")[1] || "";
+const lastGame = (prompt) => prompt.split(/=== (?:LETZTE PARTIE|GESAMTES MATCH[^=]*) ===/)[1] || "";
 
 const HUMANS = [["Sam", "Sam", "Bot"], ["pid-a", "pid-b", null], [false, false, true]];
 

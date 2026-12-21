@@ -95,7 +95,7 @@ import {
 
 // ── Stats ────────────────────────────────────────────────────────
 import {
-  loadAndRenderStats, renderStatsPlayerBar, getTimeRange, allGamesCache,
+  loadAndRenderStats, ensureGamesLoaded, renderStatsPlayerBar, getTimeRange, allGamesCache,
   statsSelectedPlayer, statsRange, statsFrom, statsTo,
   setStatsSelectedPlayer, setStatsRange, setStatsFrom, setStatsTo, setAllGamesCache,
   statsContext, setStatsContext
@@ -103,7 +103,7 @@ import {
 
 // ── Coach ────────────────────────────────────────────────────────
 import {
-  buildCoachPrompt, formatCoachText, callClaudeViaProxy, callCoach,
+  buildCoachPrompt, matchTotalsForPlayer, formatCoachText, callClaudeViaProxy, callCoach,
   extractVideoFrames, buildVideoCoachPrompt, computeScatterDrift, loadCoachHistory, loadCoachHistoryStats,
   loadCoachHistoryAnalyseTab, updateCoachLimitDisplay, coachCallsLeft, COACH_DAILY_LIMIT,
   recordCoachUsage, videoCoachCallsLeft, recordVideoCoachUsage, VIDEO_COACH_LIMIT,
@@ -447,18 +447,18 @@ document.getElementById("btn-coach-leg")?.addEventListener("click",async(e)=>{
     const sessionStats=isCricketLeg
       ? { mode, rounds:state.cr.round, legOnly:true, players:[{ name:playerName, id:pid, avgMarks:avg, winner:state.cr.winner===i }] }
       : { mode, rounds:state.x01.round, legOnly:true, players:[{ name:playerName, id:pid, x01Idx:i, avg3:avg, best3:best, checkoutAtt:state.x01.checkoutAttempts?.[i]||0, checkoutHit:state.x01.checkoutHits?.[i]||0, first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i }] };
-    const prompt=buildCoachPrompt(null, sessionStats, allGamesCache, pid, healthData);
     const access=await canUseFeature("coachAnalysis");
     if(!access.allowed){ showPremiumOverlay("coachAnalysis"); return; }
+    await ensureGamesLoaded();
+    const prompt=buildCoachPrompt(null, sessionStats, allGamesCache, pid, healthData);
     // Overlay bleibt offen — kein close, kein advanceX01
     const btn=document.getElementById("btn-coach-leg");
     const outputEl=document.getElementById("coach-output-leg");
     if(!btn||!outputEl) return;
     outputEl.innerHTML="";
-    await callCoach(prompt, outputEl, null, btn);
-    if(outputEl.querySelector(".coach-box")&&window.dartDB&&pid){
-      const text=outputEl.querySelector(".coach-box").innerText;
-      if(text&&!text.includes("Fehler")&&!text.includes("Error")){
+    const text=await callCoach(prompt, outputEl, null, btn);
+    if(text&&window.dartDB&&pid){
+      {
         await window.dartDB.saveCoachAnalysis({ playerId:pid, playerName, type:"leg", text, mode, avgPerTurn:isCricketLeg?null:avg, legNumber });
       }
     }
@@ -1255,14 +1255,27 @@ document.getElementById("btn-coach-winner").addEventListener("click",async()=>{
     const leg=(isX01||isCricket)&&coachSelectedLegIdx!=null?state.cfg.legStatsHistory?.[coachSelectedLegIdx]:null;
     let avg=null, rounds, player;
     if(isX01){
-      const turns=leg?(leg.turnScores[i]||[]):(state.x01.turnScores?.[i]||[]);
-      avg=turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0;
-      const best=turns.length?Math.max(...turns):0;
-      const checkoutAtt=leg?(leg.checkoutAttempts[i]||0):(state.x01.checkoutAttempts?.[i]||0);
-      const checkoutHit=leg?(leg.checkoutHits[i]||0):(state.x01.checkoutHits?.[i]||0);
-      const first9=leg?(turns.length>=3?Math.round(turns.slice(0,3).reduce((a,b)=>a+b,0)/3*10)/10:null):(state.x01.first9?.[i]||null);
-      rounds=leg?turns.length:state.x01.round;
-      player={ x01Idx:i, avg3:avg, best3:best, checkoutAtt, checkoutHit, first9, winner:leg?leg.winnerIdx===i:state.x01.winner===i };
+      const hist=state.cfg.legStatsHistory||[];
+      if(leg){
+        const turns=leg.turnScores[i]||[];
+        avg=turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0;
+        const best=turns.length?Math.max(...turns):0;
+        const first9=turns.length>=3?Math.round(turns.slice(0,3).reduce((a,b)=>a+b,0)/3*10)/10:null;
+        rounds=turns.length;
+        player={ x01Idx:i, avg3:avg, best3:best, checkoutAtt:leg.checkoutAttempts[i]||0, checkoutHit:leg.checkoutHits[i]||0, first9, winner:leg.winnerIdx===i };
+      } else if(hist.length){
+        // MATCH chip: all legs of the match (same source as the TOTAL chip), not just the last one.
+        const m=matchTotalsForPlayer(hist,i);
+        avg=m.avg3;
+        rounds=hist.reduce((a,l)=>a+Math.max(0,...(l.turnScores||[]).map(ts=>ts?.length||0)),0);
+        player={ x01Idx:i, avg3:m.avg3, best3:m.best3, checkoutAtt:m.checkoutAtt, checkoutHit:m.checkoutHit, first9:m.first9, winner:state.x01.winner===i, matchLegs:m.legs };
+      } else {
+        const turns=state.x01.turnScores?.[i]||[];
+        avg=turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0;
+        const best=turns.length?Math.max(...turns):0;
+        rounds=state.x01.round;
+        player={ x01Idx:i, avg3:avg, best3:best, checkoutAtt:state.x01.checkoutAttempts?.[i]||0, checkoutHit:state.x01.checkoutHits?.[i]||0, first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i };
+      }
     } else if(isCricket){
       // One leg (chip) or the whole match: all legs' visits (1 leg = the game, as before).
       const hist=state.cfg.legStatsHistory||[];
@@ -1284,11 +1297,11 @@ document.getElementById("btn-coach-winner").addEventListener("click",async()=>{
     const limitEl=document.getElementById("coach-limit-winner");
     let playerStats=null;
     if(window.dartDB&&pid){ const players=await window.dartDB.loadPlayers(); const p=players.find(x=>x.id===pid); if(p) playerStats=p.stats; }
+    await ensureGamesLoaded();
     const prompt=buildCoachPrompt(playerStats, sessionStats, allGamesCache, pid, healthData);
-    await callCoach(prompt, outputEl, limitEl, btn);
-    if(outputEl.querySelector(".coach-box")&&window.dartDB){
-      const text=outputEl.querySelector(".coach-box").innerText;
-      if(text&&!text.includes("Fehler")&&!text.includes("Error")&&!text.includes("Limit")){
+    const text=await callCoach(prompt, outputEl, limitEl, btn);
+    if(text&&window.dartDB){
+      {
         await window.dartDB.saveCoachAnalysis({ playerId:pid, playerName, type:leg?"leg":"text", text, mode, avgPerTurn:avg, ...(leg?{legNumber:leg.legNumber}:{}) });
         if(job.current()) loadCoachHistory(pid);
       }
@@ -1364,6 +1377,7 @@ async function analyseWinnerVideo(playerIdx, job){
   const pid=state.cfg.playerIds?.[playerIdx]||null;
   const playerName=state.cfg.players?.[playerIdx]||"Unbekannt";
   try{
+    await ensureGamesLoaded();
     const frames=await extractVideoFrames(videoEl, 5); btn.textContent=t('claude_analysiert');
     const content=[{type:"text",text:buildVideoCoachPrompt(frames.length,null,computeScatterDrift(allGamesCache,pid))},...frames.map((b64,i)=>({type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}})),{type:"text",text:`Frame-Reihenfolge: 1=Anfang, ${frames.length}=Ende der Wurfbewegung.`}];
     const data=await callClaudeViaProxy([{role:"user",content}]);
@@ -1476,11 +1490,11 @@ document.getElementById("btn-coach-analyse-tab").addEventListener("click",async(
   const pid=analyseSelectedPlayer; // fixed at the click
   if(!pid){ outputEl.innerHTML=`<div class="coach-box" style="margin-top:8px">${t('bitte_spieler_auswaehlen')}</div>`; return; }
   const p=state.allPlayers.find(x=>x.id===pid);
+  await ensureGamesLoaded();
   const prompt=buildCoachPrompt(p?.stats||null, null, allGamesCache, pid);
-  await callCoach(prompt, outputEl, limitEl, btn);
-  if(outputEl?.querySelector(".coach-box")&&window.dartDB){
-    const text=outputEl.querySelector(".coach-box").innerText;
-    if(text&&!text.includes("Fehler")&&!text.includes("Limit")){ await window.dartDB.saveCoachAnalysis({playerId:pid,playerName:p?.name||"?",type:"text",text,avgPerTurn:p?.stats?.avgPerTurn||null}); loadCoachHistoryAnalyseTab(analyseSelectedPlayer); }
+  const text=await callCoach(prompt, outputEl, limitEl, btn);
+  if(text&&window.dartDB){
+    {  await window.dartDB.saveCoachAnalysis({playerId:pid,playerName:p?.name||"?",type:"text",text,avgPerTurn:p?.stats?.avgPerTurn||null}); loadCoachHistoryAnalyseTab(analyseSelectedPlayer); }
   }
 });
 
@@ -1506,6 +1520,7 @@ document.getElementById("btn-video-analyze-analyse-tab").addEventListener("click
   btn.disabled=true; btn.textContent=t('extrahiere_frames');
   outputEl.innerHTML=`<div class="coach-box" style="margin-top:8px"><span style="color:var(--dart-text-sec)">${t('analysiere_technik')}</span></div>`;
   try{
+    await ensureGamesLoaded();
     const frames=await extractVideoFrames(videoEl,5); btn.textContent=t('claude_analysiert');
     const playerName=pid?(state.allPlayers.find(x=>x.id===pid)?.name||null):null;
     const content=[{type:"text",text:buildVideoCoachPrompt(frames.length,playerName,computeScatterDrift(allGamesCache,pid))},...frames.map(b64=>({type:"image",source:{type:"base64",media_type:"image/jpeg",data:b64}})),{type:"text",text:`Frame-Reihenfolge: 1=Anfang, ${frames.length}=Ende der Wurfbewegung.`}];
