@@ -457,7 +457,9 @@ export function handleBouncer(){
  * Only a completely played announcement counts as said: one that was cut
  * off (Undo, stale, TTS off) is said again next time. Undo also takes back
  * announcements made for the undone states (afterUndoAnnouncements()).
- * Co-op: every new value of the ladder starts fresh.
+ * Co-op: the rest is shared, so the rule applies to the TEAM rest instead of
+ * a player's (and no player is named): said once, again only after the shared
+ * rest changed. Every new value of the ladder starts fresh.
  * @param {number} nextIdx
  * @param {number} [delay] ms (lets the visit's score call finish first)
  */
@@ -470,20 +472,26 @@ export function scheduleNextPlayerAnnounce(nextIdx, delay=1500){
   const v=x.coop?x.coop.idx:0;
   if(lastAnnouncedScore(nextIdx)===score) return;
   const gen=x.announceGen, h=x.history.length;
+  // Co-op: the next player can be up while the same shared rest is still being
+  // said (not yet in x.announced) — don't queue it a second time.
+  const key=x.coop?`${gen}:${v}:${score}`:null;
   setTimeout(()=>{
     if(state.x01!==x||x.announceGen!==gen||x.winner!=null||x.current!==nextIdx||x.scores[nextIdx]!==score||(x.coop?x.coop.idx:0)!==v) return;
     if(lastAnnouncedScore(nextIdx)===score) return;
+    if(key&&x.announcing===key) return;
+    if(key) x.announcing=key;
     Promise.resolve(announceRequires(nextIdx,score)).then(r=>{
+      if(key&&x.announcing===key) x.announcing=null;
       if(r?.completed&&state.x01===x&&x.announceGen===gen) x.announced.push({i:nextIdx,score,h,v});
     });
   },delay);
 }
 
-/** Rest at which player i was last told "requires …" completely in this leg / co-op value, or null. */
+/** Rest at which player i (co-op: anyone, the rest is shared) was last told "requires …" completely in this leg / co-op value, or null. */
 export function lastAnnouncedScore(i){
   const x=state.x01;
   const v=x?.coop?x.coop.idx:0;
-  const list=(x?.announced||[]).filter(a=>a.i===i&&a.v===v);
+  const list=(x?.announced||[]).filter(a=>(x.coop||a.i===i)&&a.v===v);
   return list.length?list[list.length-1].score:null;
 }
 

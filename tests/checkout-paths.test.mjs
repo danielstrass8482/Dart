@@ -9,7 +9,7 @@
  *      path is kept (T14 D20, not 82's own Bull D16); after a miss with one
  *      dart left: no finish path (setup path, see checkout-setup.test.mjs)
  *   2. 2 darts left: 48 → S16 D16, 56 → S16 D20 (setup single, not D8)
- *   3. Co-op 56–57: "Player 1 requires 56 · Checkout: Sixteen, Double Twenty"
+ *   3. Co-op 56–57: "Requires 56 · Checkout: Sixteen, Double Twenty"
  *      (el_co_56 new) and the same path on screen
  *
  * Usage: python3 -m http.server 8973 &  (repo root), then
@@ -119,7 +119,7 @@ async function testCoop(browser) {
   await page.waitForTimeout(1500);
   await idle(page);
   const k = (await trace(page)).map((e) => e.key).join(" ");
-  check(/el_player_1 el_requires el_num_56 el_co_56/.test(k), `coop 56: "Player 1 requires 56" + path (${k})`);
+  check(/el_requires el_num_56 el_co_56/.test(k) && !/el_player_/.test(k), `coop 56: "requires 56" + path, no player (${k})`);
   check(hashOf(urls[0]) === idx.hashes.el_co_56 && (!oldIdx || oldIdx.hashes.el_co_56 !== idx.hashes.el_co_56), `coop 56: new clip (h=${hashOf(urls[0])})`);
   check((await shown(page)) === "S16 D20", `coop 56: display S16 D20 (${await shown(page)})`);
   check(!errors.length, `coop: no page errors ${errors.join(" | ")}`);

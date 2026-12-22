@@ -182,6 +182,7 @@ export function setVoiceFeedback(text){
  * announced by name: N is the position in the throwing order of the running
  * game (state.cfg.players index + 1, the P1…P8 badge). Beyond 8 players the
  * sentence starts with "requires".
+ * Co-op: the rest is shared by everyone, so no player is named at all.
  *
  * WHEN this is said (only once per player and rest) is decided by
  * scheduleNextPlayerAnnounce() in js/x01.js.
@@ -198,7 +199,7 @@ export function announceRequires(idx=state.x01?.current, score=state.x01?.scores
   const isStale=()=>state.x01?.scores?.[idx]!==score;
   const n=idx+1;
   const parts=[];
-  if(n<=MAX_ANNOUNCED_PLAYERS) parts.push({text:`Player ${numToWords(n)}`, key:`el_player_${n}`});
+  if(!state.x01.coop&&n<=MAX_ANNOUNCED_PLAYERS) parts.push({text:`Player ${numToWords(n)}`, key:`el_player_${n}`});
   parts.push({text:"requires", key:"el_requires"});
   parts.push({text:numToWords(score)+".", key:`el_num_${score}`});
   const co=checkoutPathPart(score);

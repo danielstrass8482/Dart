@@ -7,9 +7,9 @@
  *      on 121 → "Player 1 requires 121", "Player 2 …", "Player 3 …" in that
  *      order (each followed by "requires" + the number); badges P1/P2/P3
  *      visible in the landscape panel, names unchanged.
- *   2. Co-op Checkout 80–82 with 3 players on a phone in portrait:
- *      "Player 1 requires 80" → "Player 2 requires 60" → "Player 3 requires
- *      40"; badges visible in the portrait score strip.
+ *   2. Co-op Checkout 80–82 with 3 players on a phone in portrait: shared
+ *      rest, so "requires 80" → "requires 60" → "requires 40" without any
+ *      "Player N"; badges visible in the portrait score strip.
  *   3. Never a name clip, never a request to a Cloud Function / Storage /
  *      ElevenLabs for audio; bundled clips are requested with the content
  *      hash from assets/voice/george/index.json (?h=); no page errors.
@@ -126,11 +126,12 @@ const callouts = (played) => played.filter((k) => /^el_player_|^name_/.test(k));
 /** "Player N" must be immediately followed by "requires" and a number clip. */
 const wellFormed = (played) => played.every((k, i) => !k.startsWith("el_player_") || (played[i + 1] === "el_requires" && /^el_num_\d+$/.test(played[i + 2] || "")));
 
-async function checkHashes(page, requests, label) {
+async function checkHashes(page, requests, label, withPlayers = true) {
   const idx = await page.evaluate(async () => (await fetch("assets/voice/george/index.json", { cache: "no-cache" })).json());
   const bad = requests.filter((u) => { const m = u.match(/\/([^/?]+)\.mp3\?h=([0-9a-f]+)/); return !m || idx.hashes[m[1]] !== m[2]; });
   check(bad.length === 0, `${label} hash URLs: every clip requested as <key>.mp3?h=<index hash> (bad: ${bad.join(", ")})`);
   const players = requests.filter((u) => /el_player_/.test(u));
+  if (!withPlayers) { check(players.length === 0, `${label} no player clip requested: ${players.join(", ")}`); return; }
   check(players.length > 0 && players.every((u) => /\/assets\/voice\/george\/el_player_[1-3]\.mp3\?h=/.test(u)),
     `${label} player clips come from the bundled George voice: ${players.map((u) => u.split("/").pop()).join(", ")}`);
 }
@@ -166,20 +167,19 @@ async function testCoop(browser) {
   console.log("Co-op Checkout 80–82, 3 players, phone portrait");
   const { ctx, page, requests, foreign, errors } = await openApp(browser, { width: 390, height: 844 });
   await start(page, cfgFor("Coop", PLAYERS, { coop: { from: 80, to: 82 } }));
-  await page.waitForTimeout(3500);                         // Player 1 requires 80
-  await play(page, [["h", "20", 20], ["m"], ["m"], ["w", 3500],   // rest 60 → Player 2 requires 60
-                    ["h", "20", 20], ["m"], ["m"], ["w", 3500]]); // rest 40 → Player 3 requires 40
+  await page.waitForTimeout(3500);                         // requires 80
+  await play(page, [["h", "20", 20], ["m"], ["m"], ["w", 3500],   // rest 60 → requires 60
+                    ["h", "20", 20], ["m"], ["m"], ["w", 3500]]); // rest 40 → requires 40
   const played = await page.evaluate(() => window.__played);
-  check(JSON.stringify(callouts(played)) === JSON.stringify(["el_player_1", "el_player_2", "el_player_3"]),
-    `coop call-out order: expected Player 1 → 2 → 3, got ${callouts(played).join(" → ")}`);
-  const seq = played.filter((k) => /^el_player_|^el_num_/.test(k)).join(" ");
-  check(wellFormed(played) && seq === "el_player_1 el_num_80 el_player_2 el_num_60 el_player_3 el_num_40",
-    `coop "Player 1 requires 80", "Player 2 requires 60", "Player 3 requires 40": ${played.join(" ")}`);
+  check(callouts(played).length === 0, `coop no "Player N" call-out: ${played.join(" ")}`);
+  const seq = played.filter((k) => /^el_requires$|^el_num_/.test(k)).join(" ");
+  check(seq === "el_requires el_num_80 el_requires el_num_60 el_requires el_num_40",
+    `coop "requires 80", "requires 60", "requires 40": ${played.join(" ")}`);
   const b = await badges(page, "#score-strip");
   check(JSON.stringify(b.map((x) => x.text)) === JSON.stringify(["P1", "P2", "P3"]) && b.every((x) => x.vis),
     `coop badges P1/P2/P3 visible in the portrait strip: ${JSON.stringify(b)}`);
   check(b.every((x, i) => x.line.includes(PLAYERS[i])), `coop names unchanged next to the badges: ${b.map((x) => x.line).join(" | ")}`);
-  await checkHashes(page, requests, "coop");
+  await checkHashes(page, requests, "coop", false);
   check(foreign.length === 0, `coop no audio from Functions/Storage/ElevenLabs: ${foreign.join(", ")}`);
   check(errors.length === 0, `coop no page errors: ${errors.join(" | ")}`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/player-callout-coop-portrait.png` });

@@ -3,8 +3,8 @@
  * rotates with the value (value 1 Player 1, value 2 Player 2, value 3
  * Player 1 …; 3+ players round robin), regardless of who checked out, missed
  * or bust. Undo across a value boundary restores the right starter. The P
- * badge of the active player and the "Player N requires …" call-out match the
- * actual starter.
+ * badge of the active player matches the actual starter; the "requires …"
+ * call-out names no player (co-op).
  *
  *   1. 2 players, 80–83: value 80 P1 starts, P2 checks out · value 81 P2
  *      starts and checks out · value 82 P1 starts, P1 busts, P2 checks out ·
@@ -84,9 +84,6 @@ const snap = (page) => page.evaluate(() => {
   return { value: c.values[c.idx], idx: c.idx, current: x.current, results: c.results.map((r) => [r.value, r.by]),
     badge: document.querySelector("#score-strip .score-cell.active [data-p-badge]")?.textContent || null };
 });
-/** "Player N" call-outs played so far (stubbed audio). */
-const callouts = (page) => page.evaluate(() => window.__played.filter((k) => /^el_player_\d$/.test(k)));
-
 async function testTwo(browser) {
   console.log("1. two players, 80–83");
   const { ctx, page, errors } = await openApp(browser);
@@ -106,12 +103,10 @@ async function testTwo(browser) {
   check(JSON.stringify(starters) === "[0,1,0,1]", `two: starters per value P1,P2,P1,P2 (got ${starters.map((i) => "P" + (i + 1)).join(",")})`);
   check(JSON.stringify(badges) === '["P1","P2","P1","P2"]', `two: active P badge matches the starter (${badges.join(",")})`);
   check(JSON.stringify(s.results) === "[[80,1],[81,1],[82,1]]", `two: checkouts by P2, P2, P2 (${JSON.stringify(s.results)})`);
-  const c = await callouts(page);
-  // value starts: Player 1 (80), Player 2 (81), Player 1 (82), Player 2 (83); plus P2 on 20 and after P1's bust
-  check(c[0] === "el_player_1" && c.includes("el_player_2"), `two: call-outs ${c.join(" ")}`);
   const played = await page.evaluate(() => window.__played.join(" "));
-  check(/el_player_2 el_requires el_num_81/.test(played) && /el_player_1 el_requires el_num_82/.test(played) && /el_player_2 el_requires el_num_83/.test(played),
-    `two: "Player N requires <value>" names the starter of 81/82/83`);
+  // co-op never names a player (shared rest), whoever starts the value
+  check(!/el_player_/.test(played) && /el_requires el_num_81/.test(played) && /el_requires el_num_82/.test(played) && /el_requires el_num_83/.test(played),
+    `two: "requires <value>" for 81/82/83 without "Player N" (${played})`);
   // 3. Undo across the boundary 83 → back into 82 (P2's finishing visit), redo → 83 starter P2 again
   await play(page, [["u"], ["w", 300]]);
   s = await snap(page);

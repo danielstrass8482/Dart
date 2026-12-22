@@ -294,11 +294,11 @@ async function testRepeatCoop(browser) {
   await start(page, cfgFor("Coop", ["Anna", "Ben"], { coop: { from: 80, to: 82 } }));
   await play(page, [["w", 1500], ["idle"]]);
   let k = await keys(page);
-  check(k.join(" ").includes("el_player_1 el_requires el_num_80 el_co_80"), `coop: start "Player 1 requires 80" + path: ${k.join(" ")}`);
+  check(k.join(" ").includes("el_requires el_num_80 el_co_80") && !k.some((x) => /^el_player_/.test(x)), `coop: start "requires 80" + path, no player: ${k.join(" ")}`);
   let n = await traceLen(page);
   await play(page, [["m"], ["m"], ["m"], ["idle"]]);                     // P1 0 → P2 first time on 80 → announced
   k = await keysFrom(page, n);
-  check(k.join(" ").includes("el_player_2 el_requires el_num_80 el_co_80"), `coop: P2's first time on 80 → announced: ${k.join(" ")}`);
+  check(!k.some((x) => /^el_player_|^el_requires$|^el_num_|^el_co_/.test(x)), `coop: P2 up on the unchanged shared rest → nothing: ${k.join(" ")}`);
   n = await traceLen(page);
   await play(page, [["m"], ["m"], ["m"], ["idle"]]);                     // P2 0 → P1 unchanged 80 → nothing
   k = await keysFrom(page, n);
@@ -306,7 +306,7 @@ async function testRepeatCoop(browser) {
   n = await traceLen(page);
   await play(page, [["h", "20", 20], ["m"], ["m"], ["idle"]]);          // P1 → 60 → P2 changed
   k = await keysFrom(page, n);
-  check(k.join(" ").includes("el_player_2 el_requires el_num_60 el_co_60"), `coop: points → "Player 2 requires 60" + path: ${k.join(" ")}`);
+  check(k.join(" ").includes("el_requires el_num_60 el_co_60") && !k.some((x) => /^el_player_/.test(x)), `coop: points → "requires 60" + path: ${k.join(" ")}`);
   await ctx.close();
 }
 
