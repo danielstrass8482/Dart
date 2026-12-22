@@ -39,6 +39,10 @@
   font-family: 'Manrope', sans-serif; font-size: 19px; font-weight: 800; color: #D4AF37;
   overflow: hidden; }
 
+/* Setup path ("Stellen"): no finish with the darts left — same violet as SETUP_STYLE in js/board.js */
+.co-setup-path { color: #B58CFF; font-size: 17px; line-height: 1.2; white-space: nowrap; }
+.co-setup-rest { color: #CDB8F5; font-size: 11px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
+
 /* ── Scoreboard strip (portrait top) ── */
 .score-strip { display: flex; background: #08080A; flex-shrink: 0; border-bottom: 1px solid var(--dart-border); }
 .score-cell { flex: 1; padding: 6px 10px; border-right: 1px solid var(--dart-border); min-width: 0; }

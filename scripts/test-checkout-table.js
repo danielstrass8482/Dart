@@ -8,6 +8,9 @@
  *    length without double setup that uses a single) — except where the poster table is binding
  *  - 3 darts + 41–170 = poster table (data/checkout-poster.csv), bogeys none
  *  - concrete cases + mid-turn "keep the path" rule
+ *  - finish paths identical to the snapshot from before setup paths existed
+ *    (tests/fixtures/checkout-finish-paths.json)
+ *  - setup paths (no finish with the darts left): getTurnSetupPath()
  */
 "use strict";
 const fs = require("fs"), path = require("path");
@@ -25,13 +28,14 @@ const { pathToFileURL } = require("url");
   const FIN = ALL.filter(isFinishPart);
   const isDbl = p => /^D\d+$/.test(p) || p === "Bull";
   // all paths with exactly k darts for rest r
-  function paths(r, k) {
-    if (k === 1) return FIN.filter(f => partValue(f) === r).map(f => [f]);
-    const out = [];
-    for (const a of ALL) { const v = partValue(a); if (v < r) for (const p of paths(r - v, k - 1)) out.push([a, ...p]); }
-    return out;
+  // lazily, so existence checks stop at the first match
+  function* paths(r, k) {
+    if (k === 1) { for (const f of FIN) if (partValue(f) === r) yield [f]; return; }
+    for (const a of ALL) { const v = partValue(a); if (v < r) for (const p of paths(r - v, k - 1)) yield [a, ...p]; }
   }
-  const minDarts = r => [1, 2, 3].find(k => paths(r, k).length) || null;
+  const some = (it, ok) => { for (const p of it) if (ok(p)) return true; return false; };
+  const memo = {};
+  const minDarts = r => (r in memo ? memo[r] : (memo[r] = [1, 2, 3].find(k => some(paths(r, k), () => true)) || null));
 
   // Poster table from the CSV (source of truth copied from Daniel's order).
   const poster = {};
@@ -62,7 +66,7 @@ const { pathToFileURL } = require("url");
     if (binding) check(`${r}/3 = poster (${poster[r]}) got ${p}`, p === poster[r]);
     if (parts.slice(0, -1).some(isDbl)) {
       // alternative of the same length without a double setup that uses a single instead
-      const singleAlt = paths(r, parts.length).some(q => !q.slice(0, -1).some(isDbl) && q.slice(0, -1).some(x => x[0] === "S"));
+      const singleAlt = some(paths(r, parts.length), q => !q.slice(0, -1).some(isDbl) && q.slice(0, -1).some(x => x[0] === "S"));
       if (binding) { if (singleAlt) tableDoubleSetups.push(`${r}: ${p}`); }
       else check(`${r}/${d} ${p}: double setup although a single works`, !singleAlt);
     }
@@ -121,6 +125,57 @@ const { pathToFileURL } = require("url");
   }
   check("preferred-double paths: same length, preferred finish, no double setup", prefOk);
   check("preferred 56/2 with D16 = T8 D16", C.getPreferredCheckoutPath(56, 2, [16]) === "T8 D16");
+
+  // Finish behaviour unchanged: snapshot taken before setup paths were added.
+  const snap = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "tests", "fixtures", "checkout-finish-paths.json"), "utf8"));
+  for (let r = 2; r <= 170; r++) check(`snapshot ${r}`, JSON.stringify([1, 2, 3].map(d => getCheckoutPath(r, d))) === JSON.stringify(snap.paths[r]));
+  const vals = [...new Set([0, 25, 50, ...Array.from({ length: 20 }, (_, i) => [i + 1, 2 * i + 2, 3 * i + 3]).flat()])].sort((a, b) => a - b);
+  const h = require("crypto").createHash("sha256");
+  for (let r = 2; r <= 230; r++) for (const a of vals) {
+    h.update(`${r},${a}:${getTurnCheckoutPath(r, [{ score: a }])};`);
+    for (const b of vals) h.update(`${r},${a},${b}:${getTurnCheckoutPath(r, [{ score: a }, { score: b }])};`);
+  }
+  check("snapshot: all mid-turn finish paths (start 2–230, 1–2 darts thrown)", h.digest("hex") === snap.turnSha256);
+
+  // Setup paths.
+  const S = (s, ...labels) => C.getTurnSetupPath(s, labels.map(l => ({ score: l === "M" ? 0 : partValue(l) })));
+  const S1 = (r, d) => S(r, ...Array(3 - d).fill("M"));   // fresh: rest r, d darts left
+  const is = (desc, x, p, rest, finish) => check(`${desc}: ${JSON.stringify(x)}`, x && x.path === p && x.rest === rest && x.finish === finish);
+  check("124 / 3 darts: finish, no setup", S(124) === null && T(124) === "T20 T16 D8");
+  is("124 / 2 darts", S1(124, 2), "T20 T16", 16, "D8");
+  is("124 / 1 dart", S1(124, 1), "T20", 64, "T16 D8");
+  is("164 / 1 dart", S1(164, 1), "T20", 104, "T18 S18 D16");
+  is("169 / 3 darts", S(169), "T20 T20 S9", 40, "D20");
+  is("61 / 1 dart", S1(61, 1), "T15", 16, "D8");
+  is("35 / 1 dart", S1(35, 1), "S3", 32, "D16");
+  is("180 / 3 darts", S(180), "T20 T20 S20", 40, "D20");
+  is("230 / 1 dart", S1(230, 1), "T20", 170, "T20 T20 Bull");
+  is("139, miss, T19: plan T14 kept", S(139, "M", "T19"), "T14", 40, "D20");
+  is("124, miss, S20 (deviation): re-planned for 104", S(124, "M", "S20"), "T18", 50, "S18 D16");
+  is("180, S20: 160 with 2 darts", S(180, "S20"), "T20 T20", 40, "D20");
+  check("180, T20 T20 → 60 with 1 dart keeps S20", S(180, "T20", "T20")?.path === "S20");
+  check("170, T20 → 110 is a 2-dart finish, no setup", S(170, "T20") === null && T(170, "T20") === "T20 Bull");
+  check("no setup above SETUP_MAX (230)", C.SETUP_MAX === 230 && [1, 2, 3].every(d => S1(231, d) === null && S1(301, d) === null));
+  check("no setup after 3 darts / rest 0 or 1", !S(124, "M", "M", "M") && !S(40, "D20") && !S(41, "D20"));
+  const none = [];
+  for (let r = 2; r <= C.SETUP_MAX; r++) for (const d of [1, 2, 3]) {
+    const x = S1(r, d), fin = getCheckoutPath(r, d);
+    if (fin) { check(`setup ${r}/${d}: none, finish possible`, x === null); continue; }
+    if (!x) { none.push(`${r}/${d}`); check(`setup ${r}/${d}: none only if no dart leaves a finish`, d === 1 && !ALL.some(p => getCheckoutPath(r - partValue(p), 3))); continue; }
+    const parts = x.path.split(" "), sum = parts.reduce((a, p) => a + partValue(p), 0);
+    check(`setup ${r}/${d} ${x.path}: uses all darts, planned rest ≥ 2`, parts.length === d && x.rest === r - sum && x.rest >= 2);
+    check(`setup ${r}/${d}: next visit = table path of ${x.rest}`, !!x.finish && x.finish === getCheckoutPath(x.rest, 3) && x.finish === CHECKOUT_TABLE[x.rest].path);
+    const tab = getCheckoutPath(r, 3);
+    if (tab) check(`setup ${r}/${d}: first darts of ${tab}`, x.path === tab.split(" ").slice(0, d).join(" "));
+    else check(`setup ${r}/${d} ${x.path}: no double as setup dart`, !parts.some(isDbl));
+    // following the plan dart by dart: plan kept, or a finish has become possible
+    for (let k = 1; k < d; k++) {
+      const seq = [...Array(3 - d).fill("M"), ...parts.slice(0, k)];
+      const y = S(r, ...seq);
+      check(`setup ${r}/${d} after ${k}: kept or finish`, y ? y.path === parts.slice(k).join(" ") && y.rest === x.rest : !!T(r, ...seq));
+    }
+  }
+  console.log("No setup path (no single dart leaves a finish):", none.join(" "));
 
   console.log("Poster rows with a double-bull setup although an outer-bull/single path exists (poster is binding):", tableDoubleSetups.join(" · ") || "none");
   console.log(`${pass} passed, ${fail} failed`);

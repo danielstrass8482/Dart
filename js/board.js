@@ -195,14 +195,19 @@ export function clearHits(svgEl){
   if(g) g.innerHTML="";
 }
 
+/** Board colours of a finish path (gold, solid) and a setup path (violet, dashed). */
+const FINISH_STYLE={ fillNext:"rgba(212,175,55,0.45)", fill:"rgba(212,175,55,0.20)", strokeNext:"#D4AF37", stroke:"rgba(212,175,55,0.6)" };
+export const SETUP_STYLE={ fillNext:"rgba(181,140,255,0.45)", fill:"rgba(181,140,255,0.40)", strokeNext:"#B58CFF", stroke:"#B58CFF", dash:"7 4" };
+
 /**
  * Highlights checkout suggestion segments on the board.
  * First segment pulses strongly (next throw), rest are static and dimmer.
  * @param {SVGElement} svgEl
  * @param {number} remaining
  * @param {string|null} [customPath] optional override path (e.g. for preferred doubles)
+ * @param {boolean} [setup] customPath is a setup path (no finish possible): SETUP_STYLE instead of gold
  */
-export function highlightCheckout(svgEl, remaining, customPath=null){
+export function highlightCheckout(svgEl, remaining, customPath=null, setup=false){
   if(localStorage.getItem("dart_checkout_highlight")==="false") return;
   const g=svgEl.querySelector("#"+svgEl.id+"-checkout");
   if(!g){ return; }
@@ -212,7 +217,7 @@ export function highlightCheckout(svgEl, remaining, customPath=null){
   // customPath: the path renderX01()/party computed for this turn (keeps the
   // turn's path while the darts follow it, see getTurnCheckoutPath()).
   const co=customPath||getCheckoutPath(remaining,dartsLeft);
-  if(!co||remaining>170||remaining<=1) return;
+  if(!co||(remaining>170&&!setup)||remaining<=1) return;
 
   const ns="http://www.w3.org/2000/svg";
   const parts=co.split(" ");
@@ -224,9 +229,11 @@ export function highlightCheckout(svgEl, remaining, customPath=null){
     const isBull=part==="Bull"||part==="D25"||part==="S25";
     const num=isBull?25:parseInt(part.replace(/[TDS]/,""));
 
-    const fillColor=isNext?"rgba(212,175,55,0.45)":"rgba(212,175,55,0.20)";
-    const strokeColor=isNext?"#D4AF37":"rgba(212,175,55,0.6)";
-    const strokeWidth=isNext?"3":"1.5";
+    const style=setup?SETUP_STYLE:FINISH_STYLE;
+    const fillColor=isNext?style.fillNext:style.fill;
+    const strokeColor=isNext?style.strokeNext:style.stroke;
+    const strokeWidth=isNext?"3":setup?"2.5":"1.5";
+    const mark=el=>{ if(setup){ el.setAttribute("class","co-setup"); el.setAttribute("stroke-dasharray",SETUP_STYLE.dash); } };
 
     if(isBull){
       const r=part==="S25"?R.bull25:R.bull;   // S25 = outer bull ring (circle covers the inner bull too)
@@ -234,8 +241,9 @@ export function highlightCheckout(svgEl, remaining, customPath=null){
       c.setAttribute("cx",CX); c.setAttribute("cy",CY); c.setAttribute("r",r);
       c.setAttribute("fill",fillColor);
       c.setAttribute("stroke",strokeColor); c.setAttribute("stroke-width",strokeWidth);
+      mark(c);
       if(isNext) c.innerHTML=`<animate attributeName="opacity" values="0.5;1;0.5" dur="0.9s" repeatCount="indefinite"/>`;
-      else c.setAttribute("opacity","0.6");
+      else c.setAttribute("opacity",setup?"0.85":"0.6");
       g.appendChild(c);
       return;
     }
@@ -253,12 +261,13 @@ export function highlightCheckout(svgEl, remaining, customPath=null){
     path.setAttribute("stroke",strokeColor);
     path.setAttribute("stroke-width",strokeWidth);
     path.setAttribute("stroke-linejoin","round");
+    mark(path);
     g.appendChild(path);
 
     if(isNext){
       path.innerHTML=`<animate attributeName="opacity" values="0.5;1;0.5" dur="0.9s" repeatCount="indefinite"/><animate attributeName="stroke-width" values="2;5;2" dur="0.9s" repeatCount="indefinite"/>`;
     } else {
-      path.setAttribute("opacity","0.6");
+      path.setAttribute("opacity",setup?"0.85":"0.6");
     }
   });
 }

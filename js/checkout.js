@@ -20,6 +20,9 @@
  *  5. Mid-turn: if the darts thrown so far followed the turn's path, the
  *     rest of that path is kept (139: T19 → 82 stays T14 D20, it does NOT
  *     switch to 82's own path Bull D16) — see getTurnCheckoutPath().
+ *  6. No finish possible with the darts left (2026-12-22): SETUP path, see
+ *     getTurnSetupPath(). Never mixed into the finish functions above, so
+ *     callouts, bot and finish display do not change.
  *
  * Only the turn-start path (3 darts) is ever SPOKEN (clip el_co_<rest>,
  * see scripts/build-vocabulary.js); 2-/1-dart paths are display-only.
@@ -59,8 +62,14 @@ const POSTER_TABLE = {
 
 export const BOGEYS = [159, 162, 163, 165, 166, 168, 169];
 
+const values = new Map();   // cache: called very often by the solvers
 /** Score of one path part ("T20", "S25", "Bull", "D25", "16"). */
 export function partValue(p) {
+  let v = values.get(p);
+  if (v === undefined) values.set(p, v = parsePart(p));
+  return v;
+}
+function parsePart(p) {
   if (p === "Bull" || p === "D25") return 50;
   const m = /^([SDT]?)(\d+)$/.exec(p);
   if (!m) return NaN;
@@ -146,6 +155,78 @@ export function getTurnCheckoutPath(turnStart, throws = []) {
   }
   if (left < 1 || rest < 2) return null;
   return plan ? plan.join(" ") : null;
+}
+
+/** Highest rest with a setup path: 230 − T20 = 170 (one dart leaves the highest finish). */
+export const SETUP_MAX = 230;
+
+// Setup darts for rests without a table path: no doubles/Bull (a single or
+// treble always does the job).
+const SETUP_DARTS = SETUP_ORDER.filter(p => p[0] !== "D" && p !== "Bull")
+  .map(p => ({ p, v: partValue(p), hard: p[0] === "T" || p === "S25" }));
+const setupCache = {};
+
+/**
+ * Best darts for a rest WITHOUT a 3-dart finish (bogeys, 171–SETUP_MAX): all
+ * `darts` darts, leaving in this order: a straight double (≤ 40, doubles in
+ * FINISH_ORDER), a 2-dart table finish, a 3-dart table finish (lowest rest
+ * first); then as few treble/S25 darts as possible, then the highest darts first.
+ * null if no such darts exist (e.g. 229 with 1 dart) → normal scoring.
+ */
+function solveSetup(rest, darts) {
+  const key = `${rest}/${darts}`;
+  if (key in setupCache) return setupCache[key];
+  // [darts of the next visit's table path, order within that group] per rest left
+  const nextRank = {};
+  const rankOf = left => (nextRank[left] ??= (p => (p ? [p.length, p.length === 1 ? FINISH_ORDER.indexOf(p[0]) : left] : [9, 0]))(freshPath(left, 3)));
+  let best = null, bestRank = null;
+  const walk = (parts, left) => {
+    if (parts.length < darts) {
+      for (const d of SETUP_DARTS) if (d.v < left - 1) walk([...parts, d], left - d.v);
+      return;
+    }
+    const [len, order] = rankOf(left);
+    if (len === 9 || (bestRank && (len > bestRank[0] || (len === bestRank[0] && order > bestRank[1])))) return;
+    const rank = [len, order, parts.filter(d => d.hard).length, ...parts.map(d => -d.v)];
+    const i = bestRank ? rank.findIndex((v, k) => v !== bestRank[k]) : 0;
+    if (i >= 0 && (!bestRank || rank[i] < bestRank[i])) { best = parts.map(d => d.p); bestRank = rank; }
+  };
+  walk([], rest);
+  return (setupCache[key] = best);
+}
+
+/** Fresh setup path (array) for `rest` with `dartsLeft` darts; null if a finish is possible or none exists. */
+function freshSetup(rest, dartsLeft) {
+  if (!Number.isInteger(rest) || rest < 2 || rest > SETUP_MAX || dartsLeft < 1 || dartsLeft > 3) return null;
+  if (freshPath(rest, dartsLeft)) return null;
+  const std = freshPath(rest, 3);
+  return std ? std.slice(0, dartsLeft) : solveSetup(rest, dartsLeft);
+}
+
+/**
+ * Setup path ("Stellen") for the rest of the CURRENT turn when it can no
+ * longer be finished: which darts to throw so the next visit starts on a
+ * finish. Display only — never spoken, never used by the bot.
+ *  - rest with a 3-dart path: its first darts (124 with 2 darts: T20 T16 → 16)
+ *  - bogeys and 171–SETUP_MAX: see solveSetup()
+ * Kept while the darts follow it, re-planned after a deviation, null as soon
+ * as a finish is possible.
+ * @param {number} turnStart remaining score at the start of the turn
+ * @param {Array<{score:number}>} throws darts of this turn so far
+ * @returns {{path:string, rest:number, finish:string}|null} finish = table path of the next visit
+ */
+export function getTurnSetupPath(turnStart, throws = []) {
+  let rest = turnStart, left = 3;
+  let plan = freshSetup(rest, left);
+  for (const t of throws.slice(0, 3)) {
+    const v = +t?.score || 0;
+    rest -= v; left--;
+    if (plan && plan.length > 1 && partValue(plan[0]) === v) plan = plan.slice(1);
+    else plan = freshSetup(rest, left);
+  }
+  if (!plan || left < 1 || freshPath(rest, left)) return null;
+  const after = rest - plan.reduce((a, p) => a + partValue(p), 0);
+  return { path: plan.join(" "), rest: after, finish: getCheckoutPath(after, 3) };
 }
 
 /**

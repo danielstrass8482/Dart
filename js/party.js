@@ -4,9 +4,9 @@
  */
 
 import { state } from './state.js';
-import { SECTORS, R, CX, CY, slicePath, hitFromXY, svgCoords, clearHits, redrawAllHits, clearCheckout, disableBoard } from './board.js?v=2';
+import { SECTORS, R, CX, CY, slicePath, hitFromXY, svgCoords, clearHits, redrawAllHits, clearCheckout, disableBoard, SETUP_STYLE } from './board.js?v=2';
 import { speakScoreWithCustom, queueAudio } from './audio.js';
-import { getTurnCheckoutPath } from './checkout.js';
+import { getTurnCheckoutPath, getTurnSetupPath } from './checkout.js';
 import { t } from './i18n.js?v=3';
 import { escapeHtml } from './util.js';
 
@@ -114,7 +114,10 @@ export function partyTargetHighlight(){
       const coSpent=state.pg.throws.reduce((s,t)=>s+t.score,0);
       const remaining=target-coSpent;
       // same logic as X01: the turn's path, kept while the darts follow it
-      const path=getTurnCheckoutPath(target,state.pg.throws);
+      // no finish with the darts left → setup dart (violet, dashed) as in X01
+      const finish=getTurnCheckoutPath(target,state.pg.throws);
+      const setup=!finish&&!state.pg.pendingAdvance?getTurnSetupPath(target,state.pg.throws):null;
+      const path=finish||setup?.path;
       if(remaining>0&&remaining<=170&&path){
         const nextPart=path.split(" ")[0];
         const isT=nextPart.startsWith("T"); const isD=nextPart.startsWith("D");
@@ -122,6 +125,8 @@ export function partyTargetHighlight(){
         const num=isBull?25:parseInt(nextPart.replace(/[TDS]/,""))||0;
         if(isBull){ mkCircle(nextPart==="S25"?R.bull25:R.bull); }
         else if(num>=1&&num<=20){ const idx=SECTORS.indexOf(num); if(idx>=0){ const r1=isT?R.triIn:isD?R.dblIn:R.bull25; const r2=isT?R.triOut:isD?R.dblOut:R.dblIn; mkPath(slicePath(r1,r2,idx)); } }
+        if(setup) g.querySelectorAll("path,circle").forEach(el=>{ el.setAttribute("class","co-setup"); el.setAttribute("fill",SETUP_STYLE.fillNext);
+          el.setAttribute("stroke",SETUP_STYLE.strokeNext); el.setAttribute("stroke-dasharray",SETUP_STYLE.dash); });
       }
     }
   } else if(state.pg.mode==="Shanghai"){

@@ -7,7 +7,7 @@ import { buildBoard, hitFromXY, svgCoords, clearHits, redrawAllHits, clearChecko
 import { speakKeyWithCustom, speakScoreWithCustom, getAudio, queueAudio, clearAudioQueue, invalidateStaleAnnouncements } from './audio.js';
 import { announceRequires } from './speech.js';
 import { runBotTurn } from './bot.js';
-import { getTurnCheckoutPath, getPreferredCheckoutPath } from './checkout.js';
+import { getTurnCheckoutPath, getPreferredCheckoutPath, getTurnSetupPath } from './checkout.js';
 import { t } from './i18n.js?v=3';
 import { escapeHtml, playerBadge } from './util.js';
 import { isPartyMode } from './party.js';
@@ -107,6 +107,9 @@ export function renderX01(){
   const _optPath=_coActive?(getTurnCheckoutPath(state.x01.scores[state.x01.current],state.x01.throws)||""):"";
   const _prefPath=_coActive&&_optPath?getPreferredCheckoutPath(remaining,_optPath.split(" ").length,_prefDoubles):null;
   const co=_coActive?(_prefPath||_optPath||null):null;
+  // No finish with the darts left → setup path ("Stellen"), display only.
+  const setup=!co&&!state.x01.bust&&state.x01.winner==null?getTurnSetupPath(state.x01.scores[state.x01.current],state.x01.throws):null;
+  const setupHtml=setup?`<span class="co-setup-path">${t('stellen')}: ${setup.path}</span><span class="co-setup-rest">→ ${t('stellen_rest').replace('{x}',setup.rest).replace('{f}',setup.finish)}</span>`:"";
   const isBust=state.x01.bust;
 
   // ── Score strip (portrait top) ───────────────────────────────
@@ -170,7 +173,7 @@ export function renderX01(){
   const infoCheckoutEl=document.getElementById("x01-checkout-row");
   if(infoCheckoutEl){
     if(co){ const dc=co.split(" ").length; infoCheckoutEl.innerHTML=`<span>${co}</span><span style="font-size:11px;font-weight:600;color:var(--dart-gold-light);margin-top:2px">${dc}-${t('dart_finish')}</span>`; }
-    else infoCheckoutEl.innerHTML="";
+    else infoCheckoutEl.innerHTML=setupHtml;
   }
 
   // ── Landscape panel players ───────────────────────────────────
@@ -234,7 +237,7 @@ export function renderX01(){
   const lpCoEl=document.getElementById("lp-checkout");
   if(lpCoEl){
     if(co){ const dc=co.split(" ").length; lpCoEl.innerHTML=`${co}<br><span style="font-size:10px">${dc}-${t('dart_finish')}</span>`; }
-    else lpCoEl.textContent="";
+    else lpCoEl.innerHTML=setupHtml;
   }
 
   // ── Throw slots ───────────────────────────────────────────────
@@ -258,8 +261,8 @@ export function renderX01(){
     titleEl.textContent=`${state.cfg.mode}${legInfo?" · "+legInfo:""} · ${t('runde')} ${state.x01.round}`;
   }
 
-  if(_coActive){
-    highlightCheckout(state.boardSVG,remaining,co);
+  if(_coActive||setup){
+    highlightCheckout(state.boardSVG,remaining,co||setup?.path,!!setup);
   } else clearCheckout(state.boardSVG);
   disableBoard(state.boardSVG,!!state.x01.winner||state.x01.bust);
 

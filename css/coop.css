@@ -78,4 +78,6 @@
   #landscape-panel:has(.coop-lp-sticky) .lp-score { font-size: 2rem !important; }
   #landscape-panel:has(.coop-lp-sticky) .coop-lp-player > div { padding: 3px !important; }
   #landscape-panel:has(.coop-lp-sticky) #lp-checkout { height: 44px !important; min-height: 44px !important; font-size: 16px !important; }
+  #landscape-panel:has(.coop-lp-sticky) .co-setup-path { font-size: 15px; }
+  #landscape-panel:has(.coop-lp-sticky) .co-setup-rest { font-size: 10px; margin-top: 0; }
 }

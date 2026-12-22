@@ -7,7 +7,7 @@
  *      el_co_139 played from the NEW clip (?h= = current index hash, ≠ the
  *      hash before this change); display shows T19 T14 D20; after T19 the
  *      path is kept (T14 D20, not 82's own Bull D16); after a miss with one
- *      dart left: no path
+ *      dart left: no finish path (setup path, see checkout-setup.test.mjs)
  *   2. 2 darts left: 48 → S16 D16, 56 → S16 D20 (setup single, not D8)
  *   3. Co-op 56–57: "Player 1 requires 56 · Checkout: Sixteen, Double Twenty"
  *      (el_co_56 new) and the same path on screen
@@ -92,7 +92,7 @@ async function testX01(browser) {
   const hl = await page.evaluate(() => document.querySelectorAll("#board-svg-checkout > *").length);
   check(hl === 2, `x01 139 after T19: board highlights 2 segments (${hl})`);
   await hit(page, "M");
-  check((await shown(page)) === "", `x01 82 with 1 dart: no path shown (${await shown(page)})`);
+  check((await shown(page)) === "Stellen: Bull", `x01 82 with 1 dart: no finish path, setup path instead (${await shown(page)})`);
   await ctx.close();
 
   const c2 = await openApp(browser);

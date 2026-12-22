@@ -58,6 +58,8 @@ export const translations = {
     weiter: "WEITER",
     runde: "Runde",
     dart_finish: "Pfeil Finish",
+    stellen: "Stellen",
+    stellen_rest: "Rest {x} ({f}) nächste Aufnahme",
 
     // Statistiken
     stats_title: "Statistiken",
@@ -844,6 +846,8 @@ export const translations = {
     weiter: "NEXT",
     runde: "Round",
     dart_finish: "Dart Finish",
+    stellen: "Setup",
+    stellen_rest: "leaves {x} ({f}) next visit",
 
     // Statistiken
     stats_title: "Statistics",
