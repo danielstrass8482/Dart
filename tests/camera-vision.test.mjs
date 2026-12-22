@@ -11,7 +11,7 @@
  *   - takeout, person in front of the board / light change (no dart), drift
  *     during play (camera moved → paused, light → paused)
  *   - setup check: cut off / too small → red, blurred → red, dark → red,
- *     overexposed → red, shifted frames → stability red, flat angle → red,
+ *     overexposed → red, shifted frames → stability red, edge-on → red,
  *     ultra-wide → yellow, good frame → all green
  *   - accuracy aggregation of the stats view
  *
@@ -163,7 +163,7 @@ try {
     out.good = { worst: g.worst, items: g.items.map((i) => `${i.id}=${i.value}`).join(" "), levels: lv(g) };
     const cut = setup({ el: 65, az: -60, aim: { x: -160, y: 210 } });
     out.cut = lv(V.setupCheck(cut.cal, frames(cut.clean)));
-    const small = setup({ el: 65, az: -60, distMm: 1600 });
+    const small = setup({ el: 65, az: -60, distMm: 3000 });
     out.small = lv(V.setupCheck(small.cal, frames(small.clean)));
     const base = setup({ el: 65, az: -60, distMm: 520 });
     out.blur = lv(V.setupCheck(base.cal, frames(base.clean).map((f) => S.blur(f, 3, 2))));
@@ -172,7 +172,7 @@ try {
     out.uneven = lv(V.setupCheck(base.cal, frames(base.clean, { gradient: 3 })));
     const wob = [0, 1, 2, 3].map((k) => S.light(S.renderBoard(S.makeCamera({ w: 1280, h: 720, el: 65, az: -60, distMm: 520, shift: { x: 2 * k, y: k } }), tex), { seed: k }));
     out.wobble = lv(V.setupCheck(base.cal, wob));
-    const flat = setup({ el: 30, az: -60, distMm: 520 });
+    const flat = setup({ el: 12, az: -60, distMm: 520 });
     out.flat = lv(V.setupCheck(flat.cal, frames(flat.clean)));
     const front = setup({ el: 86, az: -60, distMm: 520 });
     out.front = lv(V.setupCheck(front.cal, frames(front.clean)));
@@ -194,7 +194,7 @@ try {
   check(sc.over.glare === "red", `overexposed → glare red (${sc.over.glare}, brightness ${sc.over.bright})`);
   check(sc.uneven.even !== "green", `uneven light → evenness ${sc.uneven.even}`);
   check(sc.wobble.stable === "red", `shifted frames → stability red (${sc.wobble.stable})`);
-  check(sc.flat.angle === "red", `30° flat → angle red (${sc.flat.angle})`);
+  check(sc.flat.angle === "red", `12° edge-on → angle red (${sc.flat.angle})`);
   check(sc.front.angle === "yellow", `86° frontal → angle yellow (${sc.front.angle})`);
   check(sc.wide.lens === "yellow", `ultra-wide (110°) → lens yellow (${sc.wide.lens})`);
   check(sc.sloppy.calib !== "green", `one calibration tap 17 px (≈ 9 mm) off → calibration ${sc.sloppy.calib}`);

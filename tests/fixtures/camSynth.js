@@ -71,13 +71,24 @@ export function makeCamera({ w = 1280, h = 720, el = 65, az = 0, distMm = 650, h
     const xc = (u - w / 2 - shift.x) / f, yc = (v - h / 2 - shift.y) / f;
     const dir = [x[0] * xc + y[0] * yc + z[0], x[1] * xc + y[1] * yc + z[1], x[2] * xc + y[2] * yc + z[2]];
     const t = -C[2] / dir[2];
+    if (t <= 0) return { x: 1e6, y: 1e6 }; // above the horizon of the wall plane (flat view)
     return { x: C[0] + t * dir[0] + CX, y: C[1] + t * dir[1] + CY };
   };
   return cam;
 }
 
-/** Clean (noise-free) camera image of the empty board. */
-export function renderBoard(cam, tex) {
+/** Clean (noise-free) camera image of the empty board; ss = supersampling per axis (flat views compress the texture several times). */
+export function renderBoard(cam, tex, ss = 1) {
+  if (ss > 1) {
+    const big = renderBoard({ w: cam.w * ss, h: cam.h * ss, imageToBoard: (u, v) => cam.imageToBoard(u / ss, v / ss) }, tex);
+    const out = new Uint8ClampedArray(cam.w * cam.h * 4);
+    for (let y = 0; y < cam.h; y++) for (let x = 0; x < cam.w; x++) for (let c = 0; c < 4; c++) {
+      let s = 0;
+      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) s += big.data[((y * ss + j) * cam.w * ss + x * ss + i) * 4 + c];
+      out[(y * cam.w + x) * 4 + c] = s / (ss * ss);
+    }
+    return { data: out, width: cam.w, height: cam.h };
+  }
   const { w, h } = cam, out = new Uint8ClampedArray(w * h * 4), T = tex.data, S = tex.width;
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
     const b = cam.imageToBoard(u + 0.5, v + 0.5);
@@ -97,7 +108,7 @@ export function renderBoard(cam, tex) {
  * (units, SVG system); dir = direction out of the board (default straight
  * toward the thrower, slightly flight-up), colours per part.
  */
-export function drawDart(img, cam, tip, { dir = [0, -0.18, -1], flight = [40, 90, 210], shadow = false } = {}) {
+export function drawDart(img, cam, tip, { dir = [0, -0.18, -1], flight = [40, 90, 210], shadow = false, pointMm = 4 } = {}) {
   const c = new OffscreenCanvas(img.width, img.height), g = c.getContext("2d");
   g.putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
   const d = norm(dir), P0 = [tip.x - CX, tip.y - CY, 0];
@@ -113,16 +124,25 @@ export function drawDart(img, cam, tip, { dir = [0, -0.18, -1], flight = [40, 90
     const s0 = cam.boardToImage(tip.x, tip.y), s1 = cam.boardToImage(tip.x + 40, tip.y + 60);
     g.beginPath(); g.moveTo(s0.x, s0.y); g.lineTo(s1.x, s1.y); g.stroke(); g.globalAlpha = 1;
   }
-  seg(-3, 4, 2.2, "#d8d8d8");     // point (partly in the sisal)
-  seg(4, 52, 7, "#6d6f73");       // tungsten barrel
-  seg(52, 88, 5, "#202020");      // shaft
+  // Visible part of the point only: the rest is inside the sisal. (Until 012 it was drawn from −3 mm, i.e.
+  // visible through the board — 1 mm off at 65°, but 8 mm off on the board at 20°.)
+  const pt = pointMm - 4;
+  seg(0, 4 + pt, 2.2, "#d8d8d8");        // point
+  seg(4 + pt, 52 + pt, 7, "#6d6f73");    // tungsten barrel
+  seg(52 + pt, 88 + pt, 5, "#202020");   // shaft
   // flight: a cross seen from the side ≈ a wide quad
-  const f0 = at(86), f1 = at(122);
+  const f0 = at(86 + pt), f1 = at(122 + pt);
   const wpx = cam.f * 30 * UNITS_PER_MM / ((f0.z + f1.z) / 2);
   g.strokeStyle = `rgb(${flight.join(",")})`; g.lineWidth = Math.max(2, wpx * 0.55);
   g.beginPath(); g.moveTo(f0.x, f0.y); g.lineTo(f1.x, f1.y); g.stroke();
   const out = g.getImageData(0, 0, img.width, img.height);
   return { data: out.data, width: img.width, height: img.height };
+}
+
+/** Several darts [{tip, opts}] on the empty board, far ones first (nearer darts cover them). */
+export function drawDarts(clean, cam, darts) {
+  const depth = (d) => cam.project([d.tip.x - CX, d.tip.y - CY, 0]).z;
+  return [...darts].sort((a, b) => depth(b) - depth(a)).reduce((img, d) => drawDart(img, cam, d.tip, d.opts), clean);
 }
 
 /** Copy with lighting gain/offset, a horizontal light gradient and Gaussian-ish noise. */

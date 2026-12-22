@@ -35,6 +35,8 @@
 
   <!-- Step 1: setup hints -->
   <section class="cam-step" id="step-start">
+    <div class="cam-sub" data-i18n="cam_pos_titel">WOHIN MIT DEM HANDY?</div>
+    <div class="cam-pics" id="cam-setup-pics"></div>
     <ul class="cam-hints" id="cam-setup-hints"></ul>
     <button class="cam-btn cam-btn-gold" id="btn-cam-start" data-i18n="cam_starten" disabled>📷 KAMERA STARTEN</button>
   </section>
@@ -49,11 +51,18 @@
 
   <!-- Step 2: calibration -->
   <section class="cam-step" id="step-calib" hidden>
+    <div class="cam-lens-row" id="cam-lens-row" hidden>
+      <div class="cam-small" data-i18n="cam_lens_titel">Kamera wählen, bis die Scheibe das Bild gut ausfüllt – danach die Punkte setzen.</div>
+      <div class="cam-chips" id="cam-lens"></div>
+      <label class="cam-zoom-row" id="cam-zoom-row" hidden><span data-i18n="cam_zoom">Zoom</span> <input type="range" id="cam-zoom" /> <span id="cam-zoom-val"></span></label>
+    </div>
+    <div class="cam-small cam-warn" id="cam-lens-note"></div>
     <div class="cam-calib-row">
       <svg id="cam-calib-svg" class="cam-mini-board" viewBox="-5 -5 440 440"></svg>
       <div>
         <div class="cam-calib-point" id="cam-calib-point"></div>
         <div class="cam-small" data-i18n="cam_kalib_tipp">Tippen setzt den Punkt, Ziehen verschiebt ihn (Lupe). Gitter prüfen: Linien müssen auf den Drähten liegen.</div>
+        <div class="cam-small" id="cam-board-px"></div>
         <div class="cam-small cam-warn" data-i18n="cam_board_leer">Board muss leer sein (keine Pfeile).</div>
       </div>
     </div>

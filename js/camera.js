@@ -251,7 +251,7 @@ function finishSample(s) {
   const cam = C.data?.cam || {};
   const base = {
     sessionId: C.sessionId, cameraId: C.data?.cameraId || null,
-    calib: cam.calib ? { id: cam.calib.id, toBoard: cam.calib.toBoard, points: cam.calib.points, elevation: cam.calib.elevation, hfov: cam.calib.hfov, bullErrMm: cam.calib.bullErrMm, roi: cam.calib.roi, frameW: cam.w, frameH: cam.h } : null,
+    calib: cam.calib ? { id: cam.calib.id, toBoard: cam.calib.toBoard, points: cam.calib.points, elevation: cam.calib.elevation, hfov: cam.calib.hfov, bullErrMm: cam.calib.bullErrMm, roi: cam.calib.roi, frameW: cam.w, frameH: cam.h, boardPx: cam.calib.boardPx ?? null, cameraLabel: cam.lens?.label ?? null, cameraKind: cam.lens?.kind ?? null, zoom: cam.lens?.zoom ?? null } : null,
     suggestion: slim(s.ev), final: s.final, outcome: s.outcome,
     correct: compareLabels(s.ev?.label, s.final?.label),
     ...s.ctx, ts: Date.now(), phoneVersion: C.data?.appVersion || null,

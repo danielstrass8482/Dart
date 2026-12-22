@@ -1,8 +1,8 @@
 /**
  * cameraRemote.js — phone side of camera autoscoring (camera.html?camsession=<code>).
  *
- * Steps: setup hints → camera (rear, ≥ 1280×720, prefers 1920×1080, wake
- * lock) → calibration (4 taps on the outer double ring + bull as check,
+ * Steps: setup hints + drawings → camera (rear, highest resolution it
+ * delivers, wake lock; lens + zoom selectable, js/camLens.js) → calibration (4 taps on the outer double ring + bull as check,
  * homography, grid overlay) → setup check (traffic lights + checklist,
  * optional 3-dart test round) → play: the detector (js/camVision.js) runs
  * on every frame and sends dart / takeout events to the tablet; images of
@@ -15,7 +15,9 @@ import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, Bytes } from 
 import { getAuth, signInAnonymously, setPersistence, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-auth.js";
 import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app-check.js";
 import { t, applyTranslations, SUPPORTED_LANGS } from "./i18n.js?v=3";
-import { CAM_CONFIG, CAL_POINTS, calibrate, setupCheck, DartDetector, gridLines } from "./camVision.js";
+import { CAM_CONFIG, CAL_POINTS, calibrate, setupCheck, DartDetector, gridLines, ringDiameter } from "./camVision.js";
+import { backCameras, loadLens, saveLens, zoomRange, applyZoom, openCamera } from "./camLens.js";
+import { setupHelpHTML } from "./camSetupHelp.js";
 import { buildBoard, hitFromXY } from "./board.js?v=2";
 import { CODE_RE, pushEvent, tempImageDocId, appVersion } from "./camSession.js";
 
@@ -42,6 +44,7 @@ const S = {
   events: [], evSeq: 0, imgCounter: 0, lastImgId: null, tabletOn: false,
   lastDart: null, handledReq: 0, paused: null, testDarts: [], sentBytes: [],
   session: null, connected: false,
+  cameras: [], lens: null, zoom: null, switching: false, looping: false,
 };
 window.__cam = S; // tests
 
@@ -97,7 +100,8 @@ function sendState(extra = {}) {
   const c = S.calib;
   const cam = {
     state: S.step, reason: S.paused || null, w: S.W, h: S.H,
-    calib: c ? { id: S.calibN, toBoard: c.toBoard.map((v) => +v.toPrecision(8)), points: c.points.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })), elevation: Math.round(c.pose.elevation * 10) / 10, hfov: Math.round(c.pose.hfovDeg), bullErrMm: c.bullErrMm != null ? Math.round(c.bullErrMm * 10) / 10 : null, roi: S.detector?.roi || null } : null,
+    lens: S.lens ? { label: S.lens.label, kind: S.lens.kind, zoom: S.zoom } : null,
+    calib: c ? { id: S.calibN, toBoard: c.toBoard.map((v) => +v.toPrecision(8)), points: c.points.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })), elevation: Math.round(c.pose.elevation * 10) / 10, hfov: Math.round(c.pose.hfovDeg), boardPx: boardPx(c), bullErrMm: c.bullErrMm != null ? Math.round(c.bullErrMm * 10) / 10 : null, roi: S.detector?.roi || null } : null,
     check: S.check ? { worst: S.check.worst, items: S.check.items.map(({ id, level, value }) => ({ id, level, value })) } : null,
     procMs: S.detector ? Math.round(S.detector.procMs * 10) / 10 : null, fps: S.fps ? Math.round(S.fps) : null,
     ...extra,
@@ -186,21 +190,84 @@ function drawOverlay(marker = S.lastDart) {
 // ── Step 1: camera ────────────────────────────────────────────────────────────
 function renderHints() {
   $("cam-setup-hints").innerHTML = t("cam_setup_hinweis").split("\n").map((l) => `<li>${l.replace(/^•\s*/, "")}</li>`).join("");
+  $("cam-setup-pics").innerHTML = setupHelpHTML(t);
 }
+/** Shows a stream; true once it delivers frames. */
+async function attachStream(stream) {
+  S.stream = stream; video.srcObject = stream;
+  await video.play().catch(() => {});
+  for (let i = 0; i < 100 && !(video.videoWidth && video.readyState >= 2); i++) await new Promise((r) => setTimeout(r, 50));
+  return !!video.videoWidth;
+}
+/** Opens a camera (id or default), restores the remembered lens / zoom, starts the calibration. */
+async function useCamera(wanted) {
+  S.stream?.getTracks().forEach((tr) => tr.stop()); // phones open only one camera at a time
+  await openCamera(wanted.deviceId, attachStream);
+  // names are only readable after the permission; iOS may give new ids → find the lens by its name
+  S.cameras = backCameras(await navigator.mediaDevices.enumerateDevices?.().catch(() => []) || []);
+  const current = () => { const s = track()?.getSettings?.() || {}, l = track()?.label; return S.cameras.find((c) => c.deviceId === s.deviceId) || S.cameras.find((c) => l && c.label === l) || null; };
+  S.lens = current();
+  const byName = wanted.label && S.lens?.label !== wanted.label && S.cameras.find((c) => c.label === wanted.label);
+  if (byName && byName.deviceId !== wanted.deviceId) {
+    S.stream.getTracks().forEach((tr) => tr.stop());
+    await openCamera(byName.deviceId, attachStream);
+    S.lens = current() || byName;
+  }
+  S.zoom = zoomRange(track())?.value ?? null;
+  if (S.zoom != null && wanted.zoom && Math.abs(wanted.zoom - S.zoom) > 0.01) S.zoom = (await applyZoom(track(), wanted.zoom)) ?? S.zoom;
+  S.W = video.videoWidth; S.H = video.videoHeight;
+  S.trackSettings = track()?.getSettings?.() || {};
+  showCamInfo();
+}
+const track = () => S.stream?.getVideoTracks()[0];
+function showCamInfo() {
+  $("cam-info").textContent = `${S.connected ? T("cam_verbunden", { code }) + " · " : ""}${T("cam_aufloesung", { w: S.W, h: S.H })}`;
+}
+const boardPx = (c) => { const d = ringDiameter(c.toImg); return { long: Math.round(d.major), short: Math.round(d.minor) }; };
+
+// Lens / zoom: only offered in the calibration step — any change makes the
+// homography invalid, so the points start again from zero.
+function renderLens() {
+  $("cam-lens").innerHTML = S.cameras.length > 1 ? S.cameras.map((c, i) => `<button class="cam-chip${c === S.lens ? " on" : ""}" data-i="${i}">${t("cam_lens_" + c.kind)}${c.n ? " " + c.n : ""}</button>`).join("") : "";
+  const z = zoomRange(track());
+  $("cam-zoom-row").hidden = !z;
+  if (z) { Object.assign($("cam-zoom"), { min: z.min, max: z.max, step: z.step }); $("cam-zoom").value = S.zoom ?? z.value; $("cam-zoom-val").textContent = `${(+$("cam-zoom").value).toFixed(1)}×`; }
+  $("cam-lens-row").hidden = S.cameras.length < 2 && !z;
+}
+function lensChanged() {
+  if (S.taps.length) $("cam-lens-note").textContent = t("cam_lens_neu");
+  S.taps = []; renderCalib();
+}
+/** One camera change at a time; points cannot be set meanwhile. */
+async function whileSwitching(fn) {
+  if (S.switching || S.step !== "calib") return;
+  S.switching = true; lensChanged();
+  try { await fn(); }
+  catch (e) { console.warn("camera switch:", e?.name, e?.message); showBanner(t("kamera_fehler") + (e?.message || "")); }
+  S.switching = false; S.taps = [];
+  saveLens({ deviceId: S.lens?.deviceId || null, label: S.lens?.label || "", zoom: S.zoom });
+  fitStage(); renderLens(); renderCalib(); sendState();
+}
+$("cam-lens").addEventListener("click", (e) => {
+  const cam = S.cameras[e.target.closest("button")?.dataset.i];
+  if (cam && cam !== S.lens) whileSwitching(async () => { showBanner(""); await useCamera({ deviceId: cam.deviceId, label: cam.label }); });
+});
+$("cam-zoom").addEventListener("input", () => { $("cam-zoom-val").textContent = `${(+$("cam-zoom").value).toFixed(1)}×`; });
+$("cam-zoom").addEventListener("change", () => whileSwitching(async () => { S.zoom = (await applyZoom(track(), +$("cam-zoom").value)) ?? S.zoom; }));
+// phone turned while calibrating: new frame size, points start again
+video.addEventListener("resize", () => {
+  if (S.step !== "calib" || S.switching || !video.videoWidth || (video.videoWidth === S.W && video.videoHeight === S.H)) return;
+  S.W = video.videoWidth; S.H = video.videoHeight; showCamInfo(); fitStage(); lensChanged();
+});
+
 async function startCamera() {
   $("btn-cam-start").disabled = true;
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t("cam_nicht_unterstuetzt"));
-    S.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: CAM_CONFIG.request.width }, height: { ideal: CAM_CONFIG.request.height }, frameRate: { ideal: 30 } } });
-    video.srcObject = S.stream;
-    await video.play().catch(() => {});
-    for (let i = 0; i < 100 && !video.videoWidth; i++) await new Promise((r) => setTimeout(r, 50));
-    S.W = video.videoWidth; S.H = video.videoHeight;
-    S.trackSettings = S.stream.getVideoTracks()[0]?.getSettings?.() || {};
-    $("cam-info").textContent = `${S.connected ? T("cam_verbunden", { code }) + " · " : ""}${T("cam_aufloesung", { w: S.W, h: S.H })}`;
+    await useCamera(loadLens());
     requestWakeLock();
     startCalibration();
-    loop();
+    if (!S.looping) { S.looping = true; loop(); }
   } catch (e) {
     console.warn("camera start:", e?.name, e?.message, e?.stack);
     $("btn-cam-start").disabled = false;
@@ -220,7 +287,8 @@ const calibSvg = $("cam-calib-svg");
 buildBoard(calibSvg);
 function startCalibration() {
   S.taps = []; S.calib = null; S.detector = null; S.paused = null; S.lastDart = null; showBanner("");
-  show("calib"); fitStage(); renderCalib();
+  $("cam-lens-note").textContent = "";
+  show("calib"); fitStage(); renderLens(); renderCalib();
 }
 function renderCalib() {
   const n = S.taps.length, cp = CAL_POINTS[Math.min(n, 4)];
@@ -228,7 +296,10 @@ function renderCalib() {
   let g = calibSvg.querySelector("#cam-calib-marks");
   if (!g) { g = document.createElementNS("http://www.w3.org/2000/svg", "g"); g.id = "cam-calib-marks"; calibSvg.appendChild(g); }
   g.innerHTML = CAL_POINTS.map((p, i) => `<circle cx="${p.x}" cy="${p.y}" r="${i === n ? 16 : 9}" fill="${i < n ? "#4fd1c5" : i === n ? "#ff3b3b" : "rgba(255,255,255,.35)"}" stroke="#000" stroke-width="3"/>`).join("");
-  $("btn-calib-done").disabled = n < 5;
+  $("btn-calib-done").disabled = n < 5 || S.switching;
+  const c = n >= 4 && calibrate(S.taps, S.W, S.H), px = c && boardPx(c);
+  $("cam-board-px").textContent = px ? T("cam_board_px", px) : "";
+  $("cam-board-px").classList.toggle("cam-warn", !!px && px.short < CAM_CONFIG.setup.shortYellowPx);
   drawOverlay();
 }
 /** 4× magnifier above the finger while a calibration point is placed/dragged. */
@@ -246,7 +317,7 @@ function showLoupe(p) {
   g.beginPath(); g.moveTo(70, 0); g.lineTo(70, 140); g.moveTo(0, 70); g.lineTo(140, 70); g.stroke();
 }
 overlay.addEventListener("pointerdown", (e) => {
-  if (S.step !== "calib") return;
+  if (S.step !== "calib" || S.switching) return;
   e.preventDefault();
   overlay.setPointerCapture?.(e.pointerId);
   const p = stageToImage(e), k = overlay.getBoundingClientRect().width / S.W;
@@ -269,7 +340,7 @@ $("btn-calib-done").addEventListener("click", () => finishCalibration(S.taps));
 
 /** Also the test entry point: window.__cam.finishCalibration(points). */
 function finishCalibration(points) {
-  const c = calibrate(points, S.W, S.H);
+  const c = S.switching ? null : calibrate(points, S.W, S.H);
   if (!c) return;
   S.calib = c; S.calibN++;
   S.detector = new DartDetector(c);
@@ -289,11 +360,13 @@ function grabCrop() {
   return g.getImageData(0, 0, w, h);
 }
 const fullCanvas = document.createElement("canvas");
+/** Whole frame for the setup check, at most frameMaxSide (a 4K frame = 33 MB). */
 function grabFull() {
-  fullCanvas.width = S.W; fullCanvas.height = S.H;
+  const k = Math.min(1, CAM_CONFIG.setup.frameMaxSide / Math.max(S.W, S.H)), w = Math.round(S.W * k), h = Math.round(S.H * k);
+  fullCanvas.width = w; fullCanvas.height = h;
   const g = fullCanvas.getContext("2d", { willReadFrequently: true });
-  g.drawImage(video, 0, 0, S.W, S.H);
-  return g.getImageData(0, 0, S.W, S.H);
+  g.drawImage(video, 0, 0, w, h);
+  return g.getImageData(0, 0, w, h);
 }
 
 // ── Step 3: setup check ───────────────────────────────────────────────────────

@@ -26,16 +26,16 @@ import { hitFromXY, CX, CY, R, SECTORS } from "./board.js?v=2";
 export const CAM_CONFIG = {
   /** Board units per mm: outer edge of the double ring = radius 170 mm (R.dblOut = 184 units). */
   unitsPerMm: R.dblOut / 170,
-  /** Requested camera resolution (getUserMedia ideal); min. acceptable shorter side. */
-  request: { width: 1920, height: 1080 },
+  /** Requested camera resolutions, best first (getUserMedia ideal, next one if the browser refuses); min. acceptable shorter side. */
+  request: [{ width: 3840, height: 2160 }, { width: 1920, height: 1080 }, { width: 1280, height: 720 }],
   minShortSide: 720,
   setup: {
     marginYellow: 0.05,          // ring + calibration points ≥ 5 % inside every frame edge
-    sizeRedPx: 400,              // outer double ring Ø in delivered pixels (largest extent)
-    sizeYellowPx: 600,
-    angleGreen: [50, 80],        // camera elevation over the board face (90° = straight in front)
-    angleYellow: [35, 88],       // outside → red (below) / yellow-red (above: in the flight path)
-    fovYellowDeg: 90,            // estimated horizontal field of view above this → probably ultra-wide lens
+    shortRedPx: 120,             // SHORT axis of the projected outer double ring in delivered pixels
+    shortYellowPx: 220,          //   (8 mm double ring ≈ 2.8 px at 120, 5.2 px at 220 across the short axis)
+    angleGreen: [25, 80],        // camera elevation over the board face (90° = straight in front); outside → yellow
+    angleRed: 15,                // below: practically edge-on
+    fovYellowDeg: 90,            // estimated field of view of the long frame side above this → probably ultra-wide lens
     calibYellowMm: 3,            // calibration accuracy: max(5th tap (bull) vs. position predicted by the 4 ring taps,
     calibRedMm: 6,               //   projected outer double ring vs. its edge in the picture (gridFit, 90th percentile))
     sharpRed: 0.16,              // edge sharpness (see sharpness()): crisp ≈ 0.5, defocused ≈ 0.13
@@ -49,23 +49,36 @@ export const CAM_CONFIG = {
     evenRed: 0.45, evenYellow: 0.7,       // darkest / brightest cream segment
     stableRedMm: 2, stableYellowMm: 0.8,  // max. board movement during the check
     checkSeconds: 6,
+    frameMaxSide: 1920,          // the check's full frames are read at most this large (4K frames: too much memory)
     procMsYellow: 120,           // detector time per frame on this phone
     fpsYellow: 12,               // delivered camera frame rate
   },
   detect: {
-    procBoardPx: 420,            // the board's largest extent in the processing image
-    roiMargin: 0.45,             // region of interest = board bbox + this × board size per side (flights stick out)
+    procBoardPx: 420,            // the board's largest extent in the processing image …
+    procShortPx: 300,            // … but at least this for its short axis (flat view), if the camera delivers it
+    procMaxPixels: 900000,       // upper limit of the processing image (speed)
+    roiHeightMm: 170,            // region of interest = board edge + everything up to this far in front of it (darts)
+    roiMargin: 0.06,             //   + this × board size per side
     motionThreshold: 28,         // per-pixel change (max RGB channel) that counts as motion
     motionFrac: 0.0015,          // more changed pixels than this share of the ROI = "moving"
     stableFrames: 3,             // frames in a row without motion before a change is evaluated
     diffThreshold: 30,           // before/after difference that belongs to the dart mask
+    softDiff: 9,                 // mean difference along the dart axis that still counts as its (silver) point …
+    pointMm: 45,                 //   … at most this far beyond the clear part of the blob
     edgeTolerance: 0.5,          // + this × local contrast of the before-image (sub-pixel vibration on wires/edges)
-    minDartMm2: 120,             // dart blob area (in board mm², projected) — smaller = noise
+    // areas: mm² at the depth of the board point behind the pixel (scale from the homography, see mm2Map())
+    minDartMm2: 120,             // dart blob area — smaller = noise
+    minPieceMm2: 50,             // its largest connected piece (barrel or flight) — many tiny pieces = wobble
     maxDartMm2: 9000,            // larger single blob = not a dart (hand, shadow)
     globalMm2: 14000,            // changed area above this = person/light, never a dart
     takeoutMm2: 160,             // board this close to the empty reference = darts pulled out
     gapMm: 26,                   // pieces of one dart closer than this are merged (shaft without contrast)
+    axisGapMm: 75,               // … up to this far when they lie on the dart's axis (barrel + shaft without contrast)
+    axisSideMm: 5,               //   max. distance from that axis
     minElongation: 2.2,          // blob major/minor axis below this → low confidence
+    axisMaxDeg: 30,              // dart axis may differ this much from the board normal in the picture
+    knownFrac: 0.7,              // piece lying this much on earlier darts = they moved, not a new dart
+    removedFrac: 0.75,           // changed pixels that look like the empty board again = dart pulled / fallen
     borderLowMm: 1.5,            // tip this close to a wire → confidence × 0.5
     driftYellowMm: 1.5,          // monitoring during play: camera moved against calibration
     driftRedMm: 3,
@@ -107,11 +120,26 @@ function solveLinear(A, b) {
   return M.map((r, i) => r[n] / r[i]);
 }
 
-/** Homography (row-major 9 numbers, h33 = 1) mapping src[i] → dst[i]; ≥ 4 points (least squares). */
+/** Similarity that moves points to mean 0, mean distance √2 (conditioning). */
+function normalizer(pts) {
+  const n = pts.length, mx = pts.reduce((a, p) => a + p.x, 0) / n, my = pts.reduce((a, p) => a + p.y, 0) / n;
+  const k = Math.SQRT2 / (pts.reduce((a, p) => a + Math.hypot(p.x - mx, p.y - my), 0) / n || 1);
+  return { k, mx, my, fwd: [k, 0, -k * mx, 0, k, -k * my, 0, 0, 1], inv: [1 / k, 0, mx, 0, 1 / k, my, 0, 0, 1] };
+}
+/** Scaled so that h33 = 1 (left alone where h33 ≈ 0: frame corner on the horizon of a flat board). */
+const normH = (H) => { const m = Math.max(...H.map(Math.abs)); return Math.abs(H[8]) > 1e-9 * m ? H.map((v) => v / H[8]) : H; };
+
+/**
+ * Homography (row-major 9 numbers) mapping src[i] → dst[i]; ≥ 4 points (least
+ * squares). Solved in normalized coordinates around the points' centre: with
+ * a flat camera the board's horizon may run through the picture, so fixing
+ * h33 = 1 at the frame corner would be ill-conditioned.
+ */
 export function solveHomography(src, dst) {
+  const ns = normalizer(src), nd = normalizer(dst);
   const A = [], b = [];
   for (let i = 0; i < src.length; i++) {
-    const { x, y } = src[i], { x: u, y: v } = dst[i];
+    const x = (src[i].x - ns.mx) * ns.k, y = (src[i].y - ns.my) * ns.k, u = (dst[i].x - nd.mx) * nd.k, v = (dst[i].y - nd.my) * nd.k;
     A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
     A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
   }
@@ -122,7 +150,7 @@ export function solveHomography(src, dst) {
     for (let r = 0; r < A.length; r++) for (let i = 0; i < 8; i++) { Atb[i] += A[r][i] * b[r]; for (let j = 0; j < 8; j++) AtA[i][j] += A[r][i] * A[r][j]; }
     h = solveLinear(AtA, Atb);
   }
-  return h ? [...h, 1] : null;
+  return h ? normH(mul3(nd.inv, mul3([...h, 1], ns.fwd))) : null;
 }
 
 export function applyH(H, x, y) {
@@ -134,9 +162,9 @@ export function invertH(H) {
   const [a, b, c, d, e, f, g, h, i] = H;
   const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
   const det = a * A + b * B + c * C;
-  if (Math.abs(det) < 1e-15) return null;
+  if (Math.abs(det) < 1e-18 * Math.max(...H.map(Math.abs)) ** 3) return null;
   const inv = [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d].map((v) => v / det);
-  return inv.map((v) => v / inv[8]);
+  return normH(inv);
 }
 
 const mul3 = (A, B) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c]));
@@ -162,41 +190,69 @@ export function calibrate(imgPts, frameW, frameH) {
 
 /**
  * Camera pose from the board→image homography with square pixels and the
- * principal point in the frame centre. The focal length is estimated from
- * the homography (orthogonality + equal norm of the rotation columns); if
- * that is ill-conditioned (nearly frontal view) a typical phone main lens
- * (hFOV ≈ 67°) is assumed.
+ * principal point in the frame centre. The focal length follows from the two
+ * conditions on the rotation columns (orthogonal, equal length), solved
+ * together as one least-squares problem in 1/f²: rotation-invariant, and
+ * stable for a tele lens (hardly any perspective → 1/f² ≈ 0). Nearly frontal
+ * (columns equal without any f) it cannot be determined: a typical phone main
+ * lens (≈ 67° along the long side) is assumed.
  * elevation: angle between the board face and the line board centre → camera
- * (90° = straight in front). vanish: image point all board normals run to.
+ * (90° = straight in front). n: board normal into the wall, camera
+ * coordinates; r1, r2, t: board axes and bull position (board units).
  */
 export function estimatePose(toImg, w, h) {
-  const cx = w / 2, cy = h / 2;
-  // board origin at the bull, principal point at the origin
-  const Hc = mul3([1, 0, -cx, 0, 1, -cy, 0, 0, 1], mul3(toImg, [1, 0, CX, 0, 1, CY, 0, 0, 1]));
+  const cx = w / 2, cy = h / 2, long = Math.max(w, h);
+  // board origin at the bull, principal point at the origin; sign: bull in front of the camera
+  let Hc = mul3([1, 0, -cx, 0, 1, -cy, 0, 0, 1], mul3(toImg, [1, 0, CX, 0, 1, CY, 0, 0, 1]));
+  Hc = Hc.map((v) => v / Hc[8]);
   const [h11, h12, h13, h21, h22, h23, h31, h32, h33] = Hc;
-  const ests = [];
-  const d1 = h31 * h32;
-  if (Math.abs(d1) > 1e-14) ests.push({ f2: -(h11 * h12 + h21 * h22) / d1, wgt: Math.abs(d1) });
-  const d2 = h31 * h31 - h32 * h32;
-  if (Math.abs(d2) > 1e-14) ests.push({ f2: (h12 * h12 + h22 * h22 - h11 * h11 - h21 * h21) / d2, wgt: Math.abs(d2) });
-  const fDefault = (Math.max(w, h) / 2) / Math.tan(33.5 * Math.PI / 180);
-  let f = fDefault, fEstimated = false;
-  const good = ests.filter((e) => e.f2 > 0).map((e) => ({ f: Math.sqrt(e.f2), wgt: e.wgt })).filter((e) => e.f > 0.2 * Math.max(w, h) && e.f < 5 * Math.max(w, h));
-  // conditioning: perspective terms must be noticeable (not a frontal view)
-  const persp = Math.hypot(h31, h32) * R.dblOut / Math.abs(h33);
-  if (good.length && persp > 0.03) {
-    f = good.reduce((a, e) => a + e.f * e.wgt, 0) / good.reduce((a, e) => a + e.wgt, 0);
+  const a1 = 2 * (h11 * h12 + h21 * h22), a2 = h11 * h11 + h21 * h21 - h12 * h12 - h22 * h22;
+  const b1 = 2 * h31 * h32, b2 = h31 * h31 - h32 * h32, aa = Math.hypot(a1, a2), size2 = h11 * h11 + h21 * h21 + h12 * h12 + h22 * h22;
+  let f = (long / 2) / Math.tan(33.5 * Math.PI / 180), fEstimated = false;
+  if (aa > 0.15 * size2) { // ≈ below 58–60° elevation for any lens …
+    const g = -(a1 * b1 + a2 * b2) / (aa * aa);
+    f = 1 / Math.sqrt(Math.min(1 / (0.3 * long) ** 2, Math.max(1 / (8 * long) ** 2, g)));
     fEstimated = true;
+  } else if (Math.hypot(h31, h32) * R.dblOut > 0.03) { // … steeper: needs noticeable perspective
+    const g = -(a1 * b1 + a2 * b2) / (aa * aa || 1);
+    if (g > 1 / (5 * long) ** 2 && g < 1 / (0.2 * long) ** 2) { f = 1 / Math.sqrt(g); fEstimated = true; }
   }
-  const r1 = [h11 / f, h21 / f, h31], r2 = [h12 / f, h22 / f, h32];
-  const n1 = Math.hypot(...r1), n2 = Math.hypot(...r2), lam = 2 / (n1 + n2);
-  const a = r1.map((v) => v / n1), b = r2.map((v) => v / n2);
-  const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const t = [h13 / f * lam, h23 / f * lam, h33 * lam];
-  const tn = Math.hypot(...t);
-  const elevation = Math.asin(Math.min(1, Math.abs(n[0] * t[0] + n[1] * t[1] + n[2] * t[2]) / tn)) * 180 / Math.PI;
-  const vanish = Math.abs(n[2]) > 1e-6 ? { x: f * n[0] / n[2] + cx, y: f * n[1] / n[2] + cy } : null;
-  return { f, fEstimated, hfovDeg: 2 * Math.atan(w / 2 / f) * 180 / Math.PI, elevation, vanish, normalDir: { x: n[0], y: n[1] } };
+  const c1 = [h11 / f, h21 / f, h31], c2 = [h12 / f, h22 / f, h32];
+  const n1 = Math.hypot(...c1), n2 = Math.hypot(...c2), lam = 2 / (n1 + n2);
+  // closest orthonormal pair (tap errors make the columns slightly non-orthogonal)
+  const u1 = c1.map((v) => v / n1), u2 = c2.map((v) => v / n2);
+  const p = u1.map((v, i) => v + u2[i]), q = u1.map((v, i) => v - u2[i]), pn = Math.hypot(...p) * Math.SQRT2, qn = Math.hypot(...q) * Math.SQRT2;
+  const r1 = p.map((v, i) => v / pn + q[i] / qn), r2 = p.map((v, i) => v / pn - q[i] / qn);
+  const t = [h13 / f * lam, h23 / f * lam, h33 * lam], tn = Math.hypot(...t);
+  let n = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+  const nt = n[0] * t[0] + n[1] * t[1] + n[2] * t[2];
+  if (nt < 0) n = n.map((v) => -v);
+  const elevation = Math.asin(Math.min(1, Math.abs(nt) / tn)) * 180 / Math.PI;
+  const fov = (side) => 2 * Math.atan(side / 2 / f) * 180 / Math.PI;
+  return { f, fEstimated, hfovDeg: fov(w), fovLongDeg: fov(long), elevation, n, r1, r2, t, cx, cy };
+}
+
+/**
+ * Direction (unit vector) in which a board normal runs into the board at
+ * image point (x, y). Same as "toward the vanishing point of the normals",
+ * but also right when that point is at infinity or behind the camera (flat view).
+ */
+export function normalDirAt(pose, x, y) {
+  const dx = pose.f * pose.n[0] - pose.n[2] * (x - pose.cx), dy = pose.f * pose.n[1] - pose.n[2] * (y - pose.cy), d = Math.hypot(dx, dy);
+  return { x: dx / (d || 1), y: dy / (d || 1), strength: d / pose.f }; // strength ≈ 0: looking straight along the normal
+}
+
+/** How much larger (length) something `mm` in front of a board point looks than on the board itself; 1…1.8 (phone right beside the board). */
+function liftScale(pose, bx, by, mm) {
+  const zb = pose.r1[2] * (bx - CX) + pose.r2[2] * (by - CY) + pose.t[2], z = zb - pose.n[2] * mm * CAM_CONFIG.unitsPerMm;
+  return z <= zb / 1.8 ? 1.8 : Math.max(1, zb / z);
+}
+
+/** Image point of a board point lifted `mm` off the board toward the thrower; null behind / very close to the camera. */
+export function liftedPoint(pose, bx, by, mm) {
+  const X = bx - CX, Y = by - CY, k = mm * CAM_CONFIG.unitsPerMm;
+  const P = [0, 1, 2].map((i) => pose.r1[i] * X + pose.r2[i] * Y + pose.t[i] - pose.n[i] * k);
+  return P[2] < 0.1 * pose.t[2] ? null : { x: pose.f * P[0] / P[2] + pose.cx, y: pose.f * P[1] / P[2] + pose.cy };
 }
 
 // ── Board outline in the image ────────────────────────────────────────────────
@@ -205,16 +261,26 @@ export function ringInImage(toImg, r = R.dblOut, n = 72) {
   for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; pts.push(applyH(toImg, CX + r * Math.cos(a), CY + r * Math.sin(a))); }
   return pts;
 }
+export const BOARD_EDGE = 226 * CAM_CONFIG.unitsPerMm; // radius of the whole board (≈ 451 mm across) in board units
 export function bbox(pts) {
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
-/** Largest distance across the projected outer double ring (pixels). */
+/** Longest / shortest extent of the projected outer double ring (pixels). */
 export function ringDiameter(toImg) {
-  const p = ringInImage(toImg, R.dblOut, 72);
-  let m = 0, mn = Infinity;
-  for (let i = 0; i < 36; i++) { const d = Math.hypot(p[i].x - p[i + 36].x, p[i].y - p[i + 36].y); m = Math.max(m, d); mn = Math.min(mn, d); }
-  return { major: m, minor: mn };
+  const pts = ringInImage(toImg, R.dblOut, 72);
+  let major = 0, minor = Infinity;
+  for (let k = 0; k < 60; k++) {
+    const c = Math.cos(k * Math.PI / 60), s = Math.sin(k * Math.PI / 60), v = pts.map((p) => p.x * c + p.y * s);
+    const d = Math.max(...v) - Math.min(...v);
+    major = Math.max(major, d); minor = Math.min(minor, d);
+  }
+  return { major, minor };
+}
+/** Length on the board (mm, at the bull) of an image shift (dx, dy) — large along the short axis of a flat view. */
+export function shiftMm(calib, dx, dy) {
+  const b = applyH(calib.toImg, CX, CY), q = applyH(calib.toBoard, b.x + dx, b.y + dy);
+  return Math.hypot(q.x - CX, q.y - CY) / CAM_CONFIG.unitsPerMm;
 }
 /** Line segments of the segment grid (rings + sector wires) in image coordinates, for overlays. */
 export function gridLines(toImg) {
@@ -280,8 +346,22 @@ function gradient(g, w, h) {
  * by parabola fit). Used for holder wobble (setup check) and drift (play).
  */
 export function estimateShift(a, b, w, h, maxShift = 6) {
+  if (maxShift > 3 && w > 160 && h > 160) { // coarse at half size, then ±2 around it
+    const c = estimateShift(half(a, w, h), half(b, w, h), w >> 1, h >> 1, Math.ceil(maxShift / 2));
+    return shiftSearch(a, b, w, h, 2, Math.round(2 * c.dx), Math.round(2 * c.dy));
+  }
+  return shiftSearch(a, b, w, h, maxShift, 0, 0);
+}
+/** Gray image at half size (2×2 mean). */
+function half(g, w, h) {
+  const W = w >> 1, H = h >> 1, out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = 2 * y * w + 2 * x; out[y * W + x] = (g[i] + g[i + 1] + g[i + w] + g[i + w + 1] + 2) >> 2; }
+  return out;
+}
+/** Best shift within ±maxShift around (ox, oy). */
+function shiftSearch(a, b, w, h, maxShift, ox, oy) {
   const ga = gradient(a, w, h), gb = gradient(b, w, h);
-  const m = maxShift + 2, step = 2;
+  const m = maxShift + 2 + Math.max(Math.abs(ox), Math.abs(oy)), step = 2;
   const cost = (dx, dy) => {
     let s = 0, n = 0;
     for (let y = m; y < h - m; y += step) for (let x = m; x < w - m; x += step) {
@@ -289,17 +369,17 @@ export function estimateShift(a, b, w, h, maxShift = 6) {
     }
     return s / Math.max(1, n);
   };
-  let best = { dx: 0, dy: 0, c: Infinity };
+  let best = { dx: ox, dy: oy, c: Infinity };
   const C = {};
-  for (let dy = -maxShift; dy <= maxShift; dy++) for (let dx = -maxShift; dx <= maxShift; dx++) {
+  for (let dy = oy - maxShift; dy <= oy + maxShift; dy++) for (let dx = ox - maxShift; dx <= ox + maxShift; dx++) {
     const c = cost(dx, dy); C[dx + "," + dy] = c;
     if (c < best.c) best = { dx, dy, c };
   }
   const sub = (cm, c0, cp) => { const d = cm - 2 * c0 + cp; return d > 1e-9 ? 0.5 * (cm - cp) / d : 0; };
   const bx = best.dx, by = best.dy;
   let dx = bx, dy = by;
-  if (Math.abs(bx) < maxShift) dx += sub(C[(bx - 1) + "," + by], best.c, C[(bx + 1) + "," + by]);
-  if (Math.abs(by) < maxShift) dy += sub(C[bx + "," + (by - 1)], best.c, C[bx + "," + (by + 1)]);
+  if (Math.abs(bx - ox) < maxShift) dx += sub(C[(bx - 1) + "," + by], best.c, C[(bx + 1) + "," + by]);
+  if (Math.abs(by - oy) < maxShift) dy += sub(C[bx + "," + (by - 1)], best.c, C[bx + "," + (by + 1)]);
   return { dx, dy, mag: Math.hypot(dx, dy), cost: best.c };
 }
 
@@ -404,7 +484,8 @@ export function gridFit(img, calib) {
 /**
  * Traffic light per criterion. Inputs:
  *   calib       result of calibrate()
- *   frames      ≥ 2 RGBA frames spread over the check (full resolution)
+ *   frames      ≥ 2 RGBA frames spread over the check (whole frame; may be
+ *               smaller than calib.frameW × frameH, e.g. of a 4K camera)
  *   perf        { procMs, fps } measured on the device (optional)
  * Returns { items:[{id, level, value, hint}], worst, canPlay }.
  * `hint` is an i18n key (cam_hint_<id>_<problem>), `value` a short text.
@@ -412,6 +493,8 @@ export function gridFit(img, calib) {
 export function setupCheck(calib, frames, perf = {}) {
   const S = CAM_CONFIG.setup, items = [];
   const W = calib.frameW, H = calib.frameH;
+  const k = frames[0].width / W; // scale of the frames
+  const calF = k === 1 ? calib : calibrate(calib.points.map((p) => ({ x: p.x * k, y: p.y * k })), frames[0].width, frames[0].height);
   const add = (id, level, value, hint = null) => items.push({ id, level, value, hint: level === "green" ? null : hint });
 
   // 1. whole board in frame with margin
@@ -421,21 +504,21 @@ export function setupCheck(calib, frames, perf = {}) {
 
   // 2. board size + delivered resolution
   const { major, minor } = ringDiameter(calib.toImg);
-  add("size", level3(major, (v) => v < S.sizeRedPx, (v) => v < S.sizeYellowPx), `${Math.round(major)} px`, "cam_hint_size");
+  add("size", level3(minor, (v) => v < S.shortRedPx, (v) => v < S.shortYellowPx), `${Math.round(major)}×${Math.round(minor)} px`, "cam_hint_size");
   const short = Math.min(W, H);
   add("resolution", short < CAM_CONFIG.minShortSide ? "yellow" : "green", `${W}×${H}`, "cam_hint_resolution");
 
   // 3. viewing angle, lens, calibration accuracy
   const el = calib.pose.elevation;
-  const angLevel = el < S.angleYellow[0] ? "red" : el < S.angleGreen[0] || el > S.angleGreen[1] ? "yellow" : "green";
-  add("angle", angLevel, `${Math.round(el)}°`, el > S.angleGreen[1] ? "cam_hint_angle_front" : "cam_hint_angle_flat");
-  if (calib.pose.fEstimated) add("lens", calib.pose.hfovDeg > S.fovYellowDeg ? "yellow" : "green", `${Math.round(calib.pose.hfovDeg)}°`, "cam_hint_lens");
-  const fit = gridFit(frames[frames.length - 1], calib);
+  const el1 = Math.round(el), angLevel = level3(el1, (v) => v < S.angleRed, (v) => v < S.angleGreen[0] || v > S.angleGreen[1]);
+  add("angle", angLevel, `${el1}°`, el1 < S.angleRed ? "cam_hint_angle_edge" : el1 < S.angleGreen[0] ? "cam_hint_angle_flat" : "cam_hint_angle_front");
+  if (calib.pose.fEstimated) add("lens", calib.pose.fovLongDeg > S.fovYellowDeg ? "yellow" : "green", `${Math.round(calib.pose.fovLongDeg)}°`, "cam_hint_lens");
+  const fit = gridFit(frames[frames.length - 1], calF);
   const calErr = Math.max(calib.bullErrMm ?? 0, fit ?? 0);
   if (calib.bullErrMm != null || fit != null) add("calib", level3(calErr, (v) => v > S.calibRedMm, (v) => v > S.calibYellowMm), `${calErr.toFixed(1)} mm`, "cam_hint_calib");
 
   // 4./5. sharpness + exposure (median frame = the last one)
-  const m = frameMetrics(frames[frames.length - 1], calib);
+  const m = frameMetrics(frames[frames.length - 1], calF);
   add("sharp", level3(m.sharp, (v) => v < S.sharpRed, (v) => v < S.sharpYellow), m.sharp.toFixed(2), "cam_hint_sharp");
   const bl = level3(m.mean, (v) => v < S.brightRed[0] || v > S.brightRed[1], (v) => v < S.brightYellow[0] || v > S.brightYellow[1]);
   add("bright", bl, m.mean.toFixed(0), m.mean < 128 ? "cam_hint_bright_dark" : "cam_hint_bright_bright");
@@ -446,13 +529,15 @@ export function setupCheck(calib, frames, perf = {}) {
 
   // 6. stability: shift of every frame against the first
   if (frames.length >= 2) {
-    const bb = bbox(ringInImage(calib.toImg, R.dblOut, 48));
-    const s = Math.min(1, 300 / Math.max(1, bb.x1 - bb.x0));
-    const roi = { x0: Math.max(0, bb.x0), y0: Math.max(0, bb.y0), x1: Math.min(W, bb.x1), y1: Math.min(H, bb.y1) };
+    const bb = bbox(ringInImage(calF.toImg, R.dblOut, 48));
+    const s = Math.min(1, Math.max(300 / major, 200 / minor) / k); // flat view: enough pixels across the short axis
+    const roi = { x0: Math.max(0, bb.x0), y0: Math.max(0, bb.y0), x1: Math.min(frames[0].width, bb.x1), y1: Math.min(frames[0].height, bb.y1) };
     const ref = cropScale(frames[0], roi, s), g0 = toGray(ref);
-    let maxPx = 0;
-    for (const f of frames.slice(1)) maxPx = Math.max(maxPx, estimateShift(g0, toGray(cropScale(f, roi, s)), ref.width, ref.height, 6).mag / s);
-    const mm = maxPx / (major / (2 * 170));
+    let mm = 0;
+    for (const f of frames.slice(1)) {
+      const sh = estimateShift(g0, toGray(cropScale(f, roi, s)), ref.width, ref.height, 6);
+      mm = Math.max(mm, shiftMm(calF, sh.dx / s, sh.dy / s));
+    }
     add("stable", level3(mm, (v) => v > S.stableRedMm, (v) => v > S.stableYellowMm), `${mm.toFixed(1)} mm`, "cam_hint_stable");
   }
 
@@ -500,16 +585,49 @@ export function compareLabels(sugg, fin) {
 export class DartDetector {
   constructor(calib, cfg = CAM_CONFIG.detect) {
     this.cfg = cfg; this.calib = calib;
-    const ring = ringInImage(calib.toImg, R.dblOut, 72), bb = bbox(ring);
-    const size = Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0);
-    this.scale = Math.min(1, cfg.procBoardPx / size);
-    const m = cfg.roiMargin * size;
+    // region of interest: board edge + the space in front of it that darts occupy
+    // (they stick out toward the camera side, far beyond the board in a flat view)
+    const edge = ringInImage(calib.toImg, BOARD_EDGE, 72), size = ringDiameter(calib.toImg);
+    const lifted = [0.4, 0.7, 1].flatMap((q) => edge.map((_, i) => { const a = i / 72 * 2 * Math.PI; return liftedPoint(calib.pose, CX + BOARD_EDGE * Math.cos(a), CY + BOARD_EDGE * Math.sin(a), q * cfg.roiHeightMm); })).filter(Boolean);
+    const bb = bbox(edge.concat(lifted)), m = cfg.roiMargin * size.major;
     this.roi = { x0: Math.max(0, Math.floor(bb.x0 - m)), y0: Math.max(0, Math.floor(bb.y0 - m)), x1: Math.min(calib.frameW, Math.ceil(bb.x1 + m)), y1: Math.min(calib.frameH, Math.ceil(bb.y1 + m)) };
-    const pxPerMm = (size * this.scale) / 340;
-    this.mm2 = pxPerMm * pxPerMm; this.pxPerMm = pxPerMm;
+    this.scale = Math.min(1, Math.max(cfg.procBoardPx / size.major, cfg.procShortPx / size.minor),
+      Math.sqrt(cfg.procMaxPixels / ((this.roi.x1 - this.roi.x0) * (this.roi.y1 - this.roi.y0))));
+    this.initScale();
     this.prev = null; this.last = null; this.empty = null; this.calRef = null;
-    this.stable = 0; this.dirty = false; this.darts = 0;
+    this.stable = 0; this.dirty = false; this.darts = 0; this.known = null;
+    this.dartMm = null; // length of the visit's darts as seen (point … flight end)
     this.paused = null; this.globalSince = null; this.lastMonitor = 0; this.procMs = 0;
+  }
+  /**
+   * Pixels per mm depend on the depth: the last row of the image → board
+   * homography is ∝ 1/depth, linear in the image position. Limited to the
+   * range on the board (pixels beside it / above its horizon have no depth).
+   */
+  initScale() {
+    const { toBoard: H, toImg } = this.calib, w = (p) => H[6] * p.x + H[7] * p.y + H[8];
+    const bull = applyH(toImg, CX, CY), w0 = w(bull), e = 0.5;
+    // true px/mm at the bull = the larger singular value of the board → image Jacobian there
+    const jx = applyH(toImg, CX + e, CY), kx = applyH(toImg, CX - e, CY), jy = applyH(toImg, CX, CY + e), ky = applyH(toImg, CX, CY - e);
+    const a = jx.x - kx.x, c = jx.y - kx.y, b = jy.x - ky.x, d = jy.y - ky.y, q = a * a + b * b + c * c + d * d, det = a * d - b * c;
+    const s1 = Math.sqrt((q + Math.sqrt(Math.max(0, q * q - 4 * det * det))) / 2);
+    this.pxPerMm = s1 * CAM_CONFIG.unitsPerMm * this.scale;
+    const rel = ringInImage(toImg, R.dblOut, 72).map((p) => w(p) / w0);
+    const lo = Math.min(...rel), hi = Math.max(...rel);
+    this.pxPerMmAt = (x, y) => this.pxPerMm * Math.min(hi, Math.max(lo, w({ x: this.roi.x0 + x / this.scale, y: this.roi.y0 + y / this.scale }) / w0));
+    this.mm2Map = null;
+    // phone right beside the board: flights of the nearest darts look much larger than the board behind them
+    this.nearScale = Math.max(...ringInImage([1, 0, 0, 0, 1, 0, 0, 0, 1], R.dblOut, 24).map((p) => liftScale(this.calib.pose, p.x, p.y, 100)));
+  }
+  /** Σ area (mm²) of the mask's pixels. */
+  areaMm2(mask, width) {
+    if (!this.mm2Map || this.mm2Map.length !== mask.length) {
+      this.mm2Map = new Float32Array(mask.length);
+      for (let j = 0; j < mask.length; j++) this.mm2Map[j] = 1 / this.pxPerMmAt(j % width, (j / width) | 0) ** 2;
+    }
+    let s = 0;
+    for (let j = 0; j < mask.length; j++) if (mask[j]) s += this.mm2Map[j];
+    return s;
   }
   /** proc-image point → board coordinates */
   procToBoard(x, y) { return applyH(this.calib.toBoard, this.roi.x0 + x / this.scale, this.roi.y0 + y / this.scale); }
@@ -522,7 +640,7 @@ export class DartDetector {
   setEmptyReference(img, now = 0) { this.setEmptyCrop(this.crop(img), now); }
   /** Empty board (calibration end, "board is empty" button): new reference, visit reset, pause lifted. */
   setEmptyCrop(c, now = 0) {
-    this.empty = c; this.last = c; this.prev = c; this.darts = 0; this.stable = 0; this.dirty = false;
+    this.empty = c; this.last = c; this.prev = c; this.darts = 0; this.known = null; this.stable = 0; this.dirty = false;
     if (!this.calRef) this.calRef = { gray: toGray(c), mean: meanOf(c) };
     else this.calRef.mean = meanOf(c); // light accepted as it is now (drift reference stays the calibration)
     this.paused = null; this.globalSince = null; this.lastMonitor = now;
@@ -537,7 +655,7 @@ export class DartDetector {
    * flat areas too).
    */
   diff(a, b, thr, gradTol = 0) {
-    const n = a.width * a.height, w = a.width, mask = new Uint8Array(n), mag = new Uint8Array(n);
+    const n = a.width * a.height, w = a.width, mask = new Uint8Array(n), soft = new Uint8Array(n); // soft: difference above the edge tolerance, no threshold
     let ga = null;
     if (gradTol) {
       const g = toGray(a); ga = new Uint8Array(n);
@@ -546,9 +664,12 @@ export class DartDetector {
     let count = 0;
     for (let i = 0, j = 0; j < n; i += 4, j++) {
       const d = Math.max(Math.abs(a.data[i] - b.data[i]), Math.abs(a.data[i + 1] - b.data[i + 1]), Math.abs(a.data[i + 2] - b.data[i + 2]));
-      if (d > thr + (ga ? gradTol * ga[j] : 0)) { mask[j] = 1; mag[j] = d; count++; }
+      const e = d - (ga ? gradTol * ga[j] : 0);
+      if (e > 0) soft[j] = e;
+      if (e > thr) { mask[j] = 1; count++; }
     }
-    return { mask, mag, count };
+    if (ga) count = dropThinLines(mask, w);
+    return { mask, soft, count };
   }
 
   processFrame(img, now = Date.now()) { return this.processCrop(this.crop(img), now); }
@@ -590,8 +711,8 @@ export class DartDetector {
     if (!this.calRef) return null;
     const lum = meanOf(cur) / Math.max(1, this.calRef.mean);
     if (Math.abs(lum - 1) > this.cfg.lightChange) return "light";
-    const sh = estimateShift(this.calRef.gray, toGray(cur), cur.width, cur.height, 8);
-    this.lastDriftMm = sh.mag / this.pxPerMm;
+    const sh = estimateShift(this.calRef.gray, toGray(cur), cur.width, cur.height, Math.max(8, Math.ceil(1.5 * this.cfg.driftRedMm * this.pxPerMm)));
+    this.lastDriftMm = shiftMm(this.calib, sh.dx / this.scale, sh.dy / this.scale);
     return this.lastDriftMm > this.cfg.driftRedMm ? "moved" : null;
   }
 
@@ -601,97 +722,200 @@ export class DartDetector {
    * up in the difference.
    */
   aligned(ref, cur) {
-    const sh = estimateShift(toGray(cur), toGray(ref), cur.width, cur.height, 2);
+    const sh = estimateShift(toGray(cur), toGray(ref), cur.width, cur.height, this.pxPerMm > 1.8 ? 4 : 2);
     return sh.mag < 0.25 ? ref : shiftImage(ref, sh.dx, sh.dy);
   }
 
   evaluate(cur, now) {
-    const c = this.cfg;
+    const c = this.cfg, w = cur.width;
     const vsLast = this.diff(this.aligned(this.last, cur), cur, c.diffThreshold, c.edgeTolerance);
+    let vsEmpty = null;
     if (this.darts > 0) {
-      const vsEmpty = this.diff(this.aligned(this.empty, cur), cur, c.diffThreshold, c.edgeTolerance);
-      if (vsEmpty.count < c.takeoutMm2 * this.mm2) {
-        this.last = cur; this.darts = 0; this.globalSince = null;
+      vsEmpty = this.diff(this.aligned(this.empty, cur), cur, c.diffThreshold, c.edgeTolerance);
+      if (this.areaMm2(vsEmpty.mask, w) < c.takeoutMm2) {
+        this.last = cur; this.darts = 0; this.known = null; this.globalSince = null;
         return { type: "takeout" };
       }
     }
-    if (vsLast.count < c.minDartMm2 * this.mm2) { this.globalSince = null; return null; }
-    if (vsLast.count > c.globalMm2 * this.mm2) { this.globalSince ??= now; return null; }
+    const changed = this.areaMm2(vsLast.mask, w);
+    if (changed < c.minDartMm2) { this.globalSince = null; return null; }
+    if (changed > c.globalMm2 * this.nearScale ** 2) { this.globalSince ??= now; return null; }
     this.globalSince = null;
     if (this.paused) return null;
-    const blob = largestBlob(vsLast.mask, vsLast.mag, cur.width, cur.height, Math.max(4, c.gapMm * this.pxPerMm));
-    if (!blob || blob.area < c.minDartMm2 * this.mm2) return null;
-    if (blob.area > c.maxDartMm2 * this.mm2) return null;
-    const dart = this.locate(blob, cur.width);
+    const blob = largestBlob(vsLast.mask, w, cur.height, {
+      gapAt: (x, y) => Math.max(4, c.gapMm * this.pxPerMmAt(x, y)), known: this.known, knownFrac: c.knownFrac,
+      onAxis: (pts, piece) => this.onAxis(pts, piece, w),
+    });
+    if (!blob) return null;
+    const area = blob.pts.reduce((a, i) => a + this.mm2Map[i], 0);
+    if (area < c.minDartMm2 || blob.mainPts.reduce((a, i) => a + this.mm2Map[i], 0) < c.minPieceMm2) return null;
+    const at = this.procToBoard(principal(blob.pts, w).cx, principal(blob.pts, w).cy);
+    if (area > c.maxDartMm2 * liftScale(this.calib.pose, at.x, at.y, 100) ** 2) { this.globalSince = now; return null; }
+    // One dart pulled or fallen out while others stay: the change looks like the empty board again.
+    if (vsEmpty && blob.pts.filter((i) => !vsEmpty.mask[i]).length > c.removedFrac * blob.pts.length) { this.last = cur; return null; }
+    const dart = this.locate(blob, w, cur.height, area, vsLast.soft);
     this.last = cur; this.darts++;
+    this.known ||= new Uint8Array(vsLast.mask.length);
+    for (const i of blob.pts) for (const j of [i, i - 1, i + 1, i - w, i + w]) if (j >= 0 && j < this.known.length) this.known[j] = 1;
     return { type: "dart", ...dart };
   }
 
-  /** Tip of a dart blob: end of the main axis that lies toward the normals' vanishing point / the narrow end. */
-  locate(blob, w) {
+  /** Does `piece` continue the dart `pts` (gap ≤ axisGapMm along its axis, hardly any sideways)? */
+  onAxis(pts, piece, w) {
+    const c = this.cfg, A = principal(pts, w), B = principal(piece, w), px = this.pxPerMmAt(A.cx, A.cy);
+    const nd = normalDirAt(this.calib.pose, this.roi.x0 + A.cx / this.scale, this.roi.y0 + A.cy / this.scale);
+    if (nd.strength <= 0.1) return false;
+    let { ux, uy } = A;
+    if (A.elong < 2.5 || Math.abs(ux * nd.x + uy * nd.y) < Math.cos(c.axisMaxDeg * Math.PI / 180)) { ux = nd.x; uy = nd.y; }
+    const span = (p) => { let lo = Infinity, hi = -Infinity; for (const i of p) { const s = (i % w) * ux + ((i / w) | 0) * uy; if (s < lo) lo = s; if (s > hi) hi = s; } return [lo, hi]; };
+    const [a0, a1] = span(pts), [b0, b1] = span(piece), gap = Math.max(0, b0 - a1, a0 - b1);
+    const dx = B.cx - A.cx, dy = B.cy - A.cy, side = Math.abs(-dx * uy + dy * ux), along = Math.abs(dx * ux + dy * uy);
+    // a stubby piece (only the flight) gives its axis less exactly: allow some angle
+    return gap <= c.axisGapMm * px && side <= c.axisSideMm * px + along * (A.elong < 2.5 ? 0.27 : 0.06);
+  }
+
+  /**
+   * Tip of a dart blob. Every dart is roughly a board normal, whose direction
+   * in the picture is known from the calibration (normalDirAt) — the tip is
+   * the blob's end in that direction. The axis is the line within axisMaxDeg
+   * of the normal that runs through the blob for the longest way (point,
+   * barrel, shaft and flight lie on one line; shadows do not), refined by the
+   * middles of the narrow cross-sections (the wide flight counts little).
+   */
+  locate(blob, w, h, area, soft) {
     const { pts, cx, cy } = blob;
-    let sxx = 0, syy = 0, sxy = 0;
-    for (let k = 0; k < pts.length; k++) { const x = pts[k] % w - cx, y = (pts[k] / w | 0) - cy; sxx += x * x; syy += y * y; sxy += x * y; }
-    sxx /= pts.length; syy /= pts.length; sxy /= pts.length;
-    const tr = sxx + syy, det = sxx * syy - sxy * sxy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
-    const l1 = tr / 2 + disc, l2 = Math.max(1e-6, tr / 2 - disc);
-    let ux = sxy, uy = l1 - sxx;
-    if (Math.abs(ux) + Math.abs(uy) < 1e-9) { ux = sxx >= syy ? 1 : 0; uy = sxx >= syy ? 0 : 1; }
-    const un = Math.hypot(ux, uy); ux /= un; uy /= un;
-    const elong = Math.sqrt(l1 / l2);
-    // Every dart is roughly a board normal, and all normals run to one image
-    // point (vanishing point V, from the calibration): the tip is the blob end
-    // toward V. Short / blobby blobs (camera nearly in line with the dart)
-    // take the direction to V as their axis; long ones keep their own axis
-    // unless it disagrees with V by more than 30°.
-    let axisFrom = "pca", towardLo = null;
-    const V = this.calib.pose?.vanish;
-    let vx = 0, vy = 0, vDist = 0;
-    if (V) { vx = (V.x - this.roi.x0) * this.scale - cx; vy = (V.y - this.roi.y0) * this.scale - cy; vDist = Math.hypot(vx, vy); }
-    const extent = 2 * Math.sqrt(l1) * 1.7;
-    if (V && vDist > 1.2 * extent) {
-      const cosA = Math.abs(ux * vx + uy * vy) / vDist;
-      if (elong < 2.5 || cosA < Math.cos(30 * Math.PI / 180)) { ux = vx / vDist; uy = vy / vDist; axisFrom = "vanish"; }
-      if (ux * vx + uy * vy < 0) { ux = -ux; uy = -uy; }
-      towardLo = false; // u points toward V → tip at the high end
+    let { ux, uy, elong } = principal(pts, w);
+    const nd = normalDirAt(this.calib.pose, this.roi.x0 + cx / this.scale, this.roi.y0 + cy / this.scale);
+    const px = this.pxPerMmAt(cx, cy);
+    if (ux * nd.x + uy * nd.y < 0) { ux = -ux; uy = -uy; } // u points into the board
+    const cosMax = Math.cos(this.cfg.axisMaxDeg * Math.PI / 180) - 1e-6;
+    let axisFrom = "pca", side0 = 0;
+    if (nd.strength > 0.1) {
+      const bin = Math.max(2, 4 * px), best = { n: 0 }, pcaDeg = Math.atan2(nd.x * uy - nd.y * ux, nd.x * ux + nd.y * uy) * 180 / Math.PI;
+      for (let deg = -this.cfg.axisMaxDeg; deg <= this.cfg.axisMaxDeg; deg += 2) {
+        const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), ax = nd.x * c - nd.y * s, ay = nd.x * s + nd.y * c;
+        const seen = new Set(), n = new Map();
+        for (const i of pts) {
+          const x = i % w - cx, y = (i / w | 0) - cy, q = Math.round(x * ax + y * ay), l = Math.round((-x * ay + y * ax) / bin), key = (l + 500) * 10000 + q + 5000;
+          if (!seen.has(key)) { seen.add(key); n.set(l, (n.get(l) || 0) + 1); }
+        }
+        // equal length: the line nearer to the blob's middle and main axis (tiny weights)
+        for (const [l, k] of n) { const v = k - 0.3 * Math.abs(l) - 0.05 * Math.abs(deg - (elong > 2.5 ? pcaDeg : 0)); if (v > best.n) Object.assign(best, { n: v, ax, ay, l: l * bin }); }
+      }
+      axisFrom = "vanish";
+      if (best.n) { ux = best.ax; uy = best.ay; side0 = best.l; }
     }
-    const proj = new Float32Array(pts.length), lat = new Float32Array(pts.length);
-    for (let k = 0; k < pts.length; k++) { const x = pts[k] % w - cx, y = (pts[k] / w | 0) - cy; proj[k] = x * ux + y * uy; lat[k] = -x * uy + y * ux; }
-    const sorted = Float32Array.from(proj).sort();
-    const pLo = sorted[Math.floor(sorted.length * 0.005)], pHi = sorted[Math.ceil(sorted.length * 0.995) - 1];
-    const len = pHi - pLo;
-    // width near each end (spread of the lateral coordinate in the outer 20 %)
-    const endWidth = (lo) => {
-      const v = [];
-      for (let k = 0; k < pts.length; k++) if (lo ? proj[k] < pLo + 0.2 * len : proj[k] > pHi - 0.2 * len) v.push(lat[k]);
-      if (v.length < 2) return 0;
-      v.sort((a, b) => a - b);
-      return v[Math.floor(v.length * 0.95)] - v[Math.floor(v.length * 0.05)];
-    };
-    const wLo = endWidth(true), wHi = endWidth(false);
-    const narrowLo = wLo <= wHi;
-    const tipLo = towardLo ?? narrowLo;
-    const tEnd = tipLo ? pLo : pHi;
-    // lateral position at the tip: median of the pixels in the last 6 % of the length
-    const near = [];
-    for (let k = 0; k < pts.length; k++) if (tipLo ? proj[k] < pLo + 0.06 * len : proj[k] > pHi - 0.06 * len) near.push(lat[k]);
-    near.sort((a, b) => a - b);
-    const l = near.length ? near[near.length >> 1] : 0;
-    const tx = cx + ux * tEnd - uy * l, ty = cy + uy * tEnd + ux * l;
-    const b = this.procToBoard(tx, ty);
+    let lo = 0, hi = 0, l0 = side0, slope = 0, ends = [0, 0], slices = [];
+    for (let pass = 0; pass < 3; pass++) {
+      // cross-sections, 1 px each, along u
+      const S = new Map();
+      for (const i of pts) { const x = i % w - cx, y = (i / w | 0) - cy, s = Math.round(x * ux + y * uy); let v = S.get(s); if (!v) S.set(s, v = []); v.push(-x * uy + y * ux); }
+      slices = [...S].map(([s, v]) => { v.sort((a, b) => a - b); return { s, v, mid: v[v.length >> 1], width: v[v.length - 1] - v[0] + 1 }; }).sort((a, b) => a.s - b.s);
+      lo = slices[0].s; hi = slices[slices.length - 1].s;
+      const third = (hi - lo) / 5;
+      ends = [slices.filter((c) => c.s <= lo + third), slices.filter((c) => c.s >= hi - third)].map((e) => e.map((c) => c.width).sort((a, b) => a - b)[e.length >> 1]);
+      let fit = { m: 0, l: l0 };
+      for (let it = 0; it < 4; it++) {
+        let W = 0, ms = 0, ml = 0;
+        const use = slices.filter((c) => Math.abs(c.mid - fit.l - fit.m * c.s) < Math.max(2, (it ? 2.5 : 5) * px));
+        if (use.length < 5) break;
+        for (const c of use) { const g = 1 / (c.width + 1) ** 2; W += g; ms += g * c.s; ml += g * c.mid; }
+        ms /= W; ml /= W;
+        let ss = 0, sl = 0;
+        for (const c of use) { const g = 1 / (c.width + 1) ** 2; ss += g * (c.s - ms) ** 2; sl += g * (c.s - ms) * (c.mid - ml); }
+        const mm = ss > 0 ? sl / ss : 0;
+        fit = { m: mm, l: ml - mm * ms };
+      }
+      l0 = fit.l; slope = fit.m;
+      if (pass === 2 || Math.abs(slope) < 0.01) break;
+      // turn the axis onto the fitted line, unless that leaves the cone around the normal
+      const k = 1 / Math.hypot(1, slope), vx = (ux - slope * uy) * k, vy = (uy + slope * ux) * k;
+      if (nd.strength > 0.1 && vx * nd.x + vy * nd.y < cosMax) { slope = 0; break; }
+      ux = vx; uy = vy; l0 *= k;
+    }
+    // Tip: last cross-section that still has pixels on the axis. A narrow one
+    // (point) may lie a bit beside it: an earlier dart covering part of this
+    // one shifts the visible middles; the axis then moves over to the point.
+    const tol = Math.max(1.2, 1.6 * px), side = this.cfg.axisSideMm * px, line = (q) => l0 + slope * q;
+    const on = slices.filter((c) => c.v.some((l) => Math.abs(l - line(c.s)) <= tol) || (c.width <= side && Math.abs(c.mid - line(c.s)) <= side));
+    const end = on[on.length - 1];
+    let sTip = end ? end.s : hi;
+    if (end && !end.v.some((l) => Math.abs(l - line(end.s)) <= tol)) {
+      const last = on.slice(-5).map((c) => c.mid).sort((a, b) => a - b);
+      l0 += last[last.length >> 1] - line(end.s);
+    }
+    const at = (q) => { const l = l0 + slope * q; return { x: cx + ux * q - uy * l, y: cy + uy * q + ux * l }; };
+    const known = (q) => { const p = at(q), x = Math.round(p.x), y = Math.round(p.y); return x >= 0 && y >= 0 && x < w && y < h && !!this.known?.[y * w + x]; };
+    // A silver point on a cream field hardly differs: follow the axis further
+    // as long as the difference on it stays above the one beside it.
+    if (soft) {
+      const val = (q, side) => { const p = at(q); let v = 0; for (const o of [-0.6, 0, 0.6]) { const x = Math.round(p.x - uy * (side + o)), y = Math.round(p.y + ux * (side + o)); v += x >= 0 && y >= 0 && x < w && y < h ? soft[y * w + x] / 3 : 0; } return v; };
+      const off = Math.max(4, this.cfg.axisSideMm * px), step = [0, 1, 2, 3];
+      const mean = (q, side) => step.reduce((a, k) => a + val(q + k, side), 0) / step.length;
+      for (let q = sTip + 1, end = sTip + this.cfg.pointMm * px, miss = 0; q < end && miss < 3; q++) {
+        if (mean(q, 0) > Math.max(this.cfg.softDiff, 1.6 * Math.max(mean(q, off), mean(q, -off)))) { sTip = q + step.length / 2; miss = 0; } else miss++;
+      }
+    }
+    // Length (px) in the picture of a dart of `mm` whose tip is at proc point p.
+    const lenAt = (p, mm) => { const b = this.procToBoard(p.x, p.y), e = liftedPoint(this.calib.pose, b.x, b.y, mm); return e ? Math.hypot((e.x - this.roi.x0) * this.scale - p.x, (e.y - this.roi.y0) * this.scale - p.y) : Infinity; };
+    // Tip at an earlier dart: the visible end is not the tip, that dart covers
+    // it. The flight end is visible → tip = one dart length (from the visit's
+    // fully visible darts) further along the axis.
+    const hidden = [1, 2, 3].some((k) => known(sTip + k));
+    if (!hidden && !known(lo - 2) && nd.strength > 0.3) {
+      let mm = 60; while (mm < 200 && lenAt(at(sTip), mm) < sTip - lo) mm += 2;
+      if (mm > 80 && mm < 200) this.dartMm = mm;
+    } else if (hidden && this.dartMm) {
+      for (let q = sTip; q < sTip + this.dartMm * px; q++) if (q - lo >= lenAt(at(q), this.dartMm)) { sTip = q; break; }
+    }
+    const { x: tx, y: ty } = at(sTip);
+    const b = this.procToBoard(tx + 0.5, ty + 0.5);
     const hit = hitFromXY(b.x, b.y) || { score: 0, label: "Miss", miss: true };
     // confidence
     let conf = 1;
     if (elong < this.cfg.minElongation && axisFrom === "pca") conf *= 0.6;
-    if (towardLo != null && towardLo !== narrowLo) conf *= 0.7;
+    if (ends[1] > ends[0]) conf *= 0.7; // the wide end (flight) should be away from the board
+    if (hidden || (this.dartMm && sTip - lo < 0.8 * lenAt({ x: tx, y: ty }, this.dartMm))) conf *= 0.5; // only part of the dart visible
     const bd = distToBorder(b.x, b.y) / CAM_CONFIG.unitsPerMm;
     if (bd < this.cfg.borderLowMm) conf *= 0.5; else if (bd < 2 * this.cfg.borderLowMm) conf *= 0.8;
     return {
       svgX: Math.round(b.x * 10) / 10, svgY: Math.round(b.y * 10) / 10, label: hit.label, score: hit.score, miss: !!hit.miss,
-      conf: Math.round(conf * 100) / 100, area: blob.area, axis: axisFrom, elong: Math.round(elong * 10) / 10, borderMm: Math.round(bd * 10) / 10,
+      conf: Math.round(conf * 100) / 100, area: Math.round(area), axis: axisFrom, elong: Math.round(elong * 10) / 10, borderMm: Math.round(bd * 10) / 10,
       tipImg: { x: Math.round(this.roi.x0 + tx / this.scale), y: Math.round(this.roi.y0 + ty / this.scale) },
     };
   }
+}
+
+/**
+ * Removes changed pixels without a changed area around them (fewer than 4 of
+ * the 3×3 pixels): one-pixel lines along wires and ring edges are what is left
+ * of a slightly moved camera, a dart is wider. Returns the remaining count.
+ */
+function dropThinLines(mask, w) {
+  const src = mask.slice();
+  let count = 0;
+  for (let j = 0; j < src.length; j++) {
+    if (!src[j]) continue;
+    let n = 0;
+    for (const r of [j - w, j, j + w]) n += (src[r - 1] || 0) + (src[r] || 0) + (src[r + 1] || 0);
+    if (n < 4) mask[j] = 0; else count++;
+  }
+  return count;
+}
+
+/** Centre, main axis (unit vector) and elongation of a set of pixel indices. */
+function principal(pts, w) {
+  let cx = 0, cy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (const i of pts) { cx += i % w; cy += (i / w) | 0; }
+  cx /= pts.length; cy /= pts.length;
+  for (const i of pts) { const x = i % w - cx, y = ((i / w) | 0) - cy; sxx += x * x; syy += y * y; sxy += x * y; }
+  sxx /= pts.length; syy /= pts.length; sxy /= pts.length;
+  const tr = sxx + syy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - (sxx * syy - sxy * sxy)));
+  const l1 = tr / 2 + disc, l2 = Math.max(1e-6, tr / 2 - disc);
+  let ux = sxy, uy = l1 - sxx;
+  if (Math.abs(ux) + Math.abs(uy) < 1e-9) { ux = sxx >= syy ? 1 : 0; uy = sxx >= syy ? 0 : 1; }
+  const un = Math.hypot(ux, uy);
+  return { cx, cy, ux: ux / un, uy: uy / un, elong: Math.sqrt(l1 / l2) };
 }
 
 /** RGBA image moved by (dx, dy) pixels, bilinear (content at p comes from p + (dx, dy)). */
@@ -717,9 +941,11 @@ function meanOf(c) { let s = 0; for (let i = 0; i < c.data.length; i += 16) s +=
  * that closes gaps where the dart crosses a wire of similar colour), then the
  * largest component plus every component within `gap` pixels of it (bbox
  * distance, repeated) — a black shaft on a black segment leaves no
- * difference, so point/barrel and flight are often separate pieces.
+ * difference, so point/barrel and flight are often separate pieces. Pieces
+ * lying on earlier darts (`known` mask) are those darts wobbling, unless they
+ * continue the new dart's axis.
  */
-function largestBlob(mask, mag, w, h, gap = 10) {
+function largestBlob(mask, w, h, { gapAt, known, knownFrac, onAxis }) {
   const dil = new Uint8Array(mask.length);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i = y * w + x;
@@ -744,17 +970,19 @@ function largestBlob(mask, mag, w, h, gap = 10) {
         if (dil[j] && !lab[j]) { lab[j] = id; stack[sp++] = j; }
       }
     }
-    if (pts.length >= 4) comps.push({ pts, x0, y0, x1, y1 });
+    if (pts.length >= 4) comps.push({ pts, x0, y0, x1, y1, old: !!known && pts.reduce((a, i) => a + known[i], 0) > knownFrac * pts.length });
   }
   if (!comps.length) return null;
-  comps.sort((a, b) => b.pts.length - a.pts.length);
+  comps.sort((a, b) => a.old - b.old || b.pts.length - a.pts.length);
+  if (comps[0].old) return null;
   const group = [comps[0]], rest = comps.slice(1);
-  const box = { ...comps[0] };
+  const box = { ...comps[0] }, gap = gapAt((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2);
   let grew = true;
   while (grew) {
     grew = false;
     for (let k = rest.length - 1; k >= 0; k--) {
       const c = rest[k];
+      if (c.old) continue; // only taken over below, if it lies on the new dart's axis
       const dx = Math.max(0, c.x0 - box.x1, box.x0 - c.x1), dy = Math.max(0, c.y0 - box.y1, box.y0 - c.y1);
       if (Math.hypot(dx, dy) > gap) continue;
       // only pieces near the line of the main piece's bbox growth — avoid swallowing far noise
@@ -762,8 +990,13 @@ function largestBlob(mask, mag, w, h, gap = 10) {
       box.x0 = Math.min(box.x0, c.x0); box.y0 = Math.min(box.y0, c.y0); box.x1 = Math.max(box.x1, c.x1); box.y1 = Math.max(box.y1, c.y1);
     }
   }
-  const pts = group.flatMap((c) => c.pts);
+  // pieces further away on the dart's own axis (background as grey as the barrel, black shaft on black)
+  let pts = group.flatMap((c) => c.pts);
+  for (grew = true; grew;) {
+    grew = false;
+    for (let k = rest.length - 1; k >= 0; k--) if (onAxis(pts, rest[k].pts)) { pts = pts.concat(rest[k].pts); group.push(rest[k]); rest.splice(k, 1); grew = true; }
+  }
   let sx = 0, sy = 0;
   for (const i of pts) { sx += i % w; sy += (i / w) | 0; }
-  return { pts, area: pts.length, cx: sx / pts.length, cy: sy / pts.length, pieces: group.length };
+  return { pts, mainPts: comps[0].pts, area: pts.length, cx: sx / pts.length, cy: sy / pts.length, pieces: group.length };
 }

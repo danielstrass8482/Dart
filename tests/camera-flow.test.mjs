@@ -293,6 +293,8 @@ try {
         const d = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, k);
         Object.defineProperty(HTMLVideoElement.prototype, k, { configurable: true, get() { return isCam(this) ? v : d.get.call(this); } });
       }
+      const rs = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "readyState");
+      Object.defineProperty(HTMLMediaElement.prototype, "readyState", { configurable: true, get() { return isCam(this) ? 4 : rs.get.call(this); } });
       const play = HTMLVideoElement.prototype.play;
       HTMLVideoElement.prototype.play = function () { return isCam(this) ? Promise.resolve() : play.call(this); };
       HTMLVideoElement.prototype.requestVideoFrameCallback = function (cb) { return setTimeout(() => cb(performance.now(), {}), 66); };
@@ -376,6 +378,7 @@ try {
   const jpgBytes = img ? Buffer.from(img.b64, "base64") : null;
   check(jpgBytes && jpgBytes[0] === 0xff && jpgBytes[1] === 0xd8 && s2.imgW <= 1024 && s2.imgH <= 1024 && s2.beforePath, `real JPEG stored (${jpgBytes?.length} bytes, ${s2?.imgW}×${s2?.imgH}), before-image ${s2?.beforePath ? "stored" : "missing"}`);
   console.log(`  measured: after-image ${(jpgBytes?.length / 1024).toFixed(0)} KB (synthetic frame — real board photos are larger, see report)`);
+  check(s2?.calib?.boardPx?.short > 300 && "cameraLabel" in s2.calib && "zoom" in s2.calib, `sample also carries board size in px, camera name, zoom (${JSON.stringify([s2?.calib?.boardPx, s2?.calib?.cameraLabel, s2?.calib?.zoom])})`);
   check(s2?.calib?.toBoard?.length === 9 && s2.calib.elevation > 55 && s2.calib.elevation < 72, `sample carries the phone's homography + angle (${s2?.calib?.elevation}°)`);
   // second dart
   await phone.evaluate(() => window.__show("two"));
