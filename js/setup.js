@@ -302,7 +302,10 @@ export async function saveGameToFirebase(winnerIdx){
       console.warn("Firebase save failed:",e);
       showToast(t('spiel_speichern_fehler'), "error");
     });
-  if(state.cfg.tournamentId&&state.cfg.matchId && window._updateTournamentMatch){
+  // A tournament match is finished only by the match-winning leg (tournament
+  // matches have no sets); earlier legs leave it open.
+  if(state.cfg.tournamentId&&state.cfg.matchId && window._updateTournamentMatch
+      && (state.cfg.legWins?.[winnerIdx]||0)>=(state.cfg.legsToWin||1)){
     window._updateTournamentMatch(state.cfg.tournamentId, state.cfg.matchId, winnerIdx);
   }
 }

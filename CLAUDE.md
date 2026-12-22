@@ -220,6 +220,13 @@ service cloud.firestore {
 - Bekannt (offen): Cricket-Undo stellt den Stand NACH der vorigen Aufnahme her (Snapshot wird erst in `advanceCricket` gezogen) — Spieler ist wieder dran, seine Marks/Punkte bleiben
 - Test: `npm test -- --only=cricket-layout` (`SHOTS=<dir>` für Screenshots)
 
+## Turniere (`js/tournament.js`, Fix 2026-12-22)
+- Ein Turnier-Match wird erst beim Match-Sieg abgeschlossen (`saveGameToFirebase` ruft `updateTournamentMatch` nur, wenn `legWins ≥ legsToWin`); Zwischenstände werden nicht ins Turnier geschrieben (die Ansicht zeigt nur fertige Ergebnisse). Keine Sets; Cricket-Turnier-Matches = 1 Leg
+- `updateTournamentMatch` bekommt den Gewinner als Seite im Spiel (0 = `player1`, 1 = `player2`) und rechnet auf den Index in `t.players` um
+- K.-o.: Matches liegen nur in `bracket.rounds` (`matches` = `[]`); ältere Docs haben zusätzlich eine anders gemischte Kopie in `matches` → immer zuerst im Bracket suchen
+- Bekannt (offen): K.-o. mit Freilosen (3, 5–7 Spieler) — Freilos-Sieger rückt nicht vor; Match-Overlay-TOTAL bei mehreren Legs zeigt im Turnier nur das letzte Leg (`cfg.accumulated` fehlt)
+- Test: `npm test -- --only=tournament-legs`
+
 ## Spielmodi
 | Modus | Logik |
 |---|---|

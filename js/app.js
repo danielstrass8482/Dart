@@ -122,7 +122,7 @@ import {
 import {
   openTournamentSetup, renderTnPlayerList, loadTournaments, openTournamentView,
   renderTournamentView, startTournamentMatch, updateTournamentMatch, advanceKnockoutBracket,
-  generateRoundRobin, generateKnockout, generateKnockoutRounds,
+  generateRoundRobin, generateKnockoutRounds,
   setTnFormat, setTnMode, setTnLegs, setTnType,
   tnFormat, tnMode, tnLegs, tnType
 } from './tournament.js';
@@ -852,7 +852,8 @@ document.getElementById("btn-create-tournament")?.addEventListener("click",async
   if(checked.length<2){await showAlert(t('tn_min_2_spieler'));return;}
   const players=checked.map(c=>{ const p=state.allPlayers.find(x=>x.id===c.value); return p?.name||"?"; });
   const playerIds=checked.map(c=>c.value);
-  const matches=tnFormat==="round_robin" ? generateRoundRobin(players) : generateKnockout(players);
+  // Knockout matches live in bracket.rounds only.
+  const matches=tnFormat==="round_robin" ? generateRoundRobin(players) : [];
   const standings=players.map((_,i)=>({playerIdx:i, wins:0, losses:0, legsFor:0, legsAgainst:0}));
   const data={
     name, status:"running", format:tnFormat, mode:tnMode, legs:tnLegs, type:tnType,

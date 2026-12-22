@@ -80,16 +80,6 @@ export function generateKnockoutRounds(players){
 }
 
 /**
- * Generates first-round matches for knockout.
- * @param {Array<string>} players
- * @returns {Array}
- */
-export function generateKnockout(players){
-  const rounds=generateKnockoutRounds(players);
-  return rounds[0]?.matches||[];
-}
-
-/**
  * Opens the tournament view for a given tournament ID.
  * @param {string} id
  */
@@ -179,8 +169,10 @@ export function renderKnockoutView(t){
  * @param {string} matchId
  */
 export function startTournamentMatch(tournament, matchId){
-  const m=tournament.matches?.find(x=>x.id===matchId)
-    || tournament.bracket?.rounds?.flatMap(r=>r.matches)?.find(x=>x.id===matchId);
+  // Bracket first: knockout docs created before 2026-12-22 also carry a
+  // `matches` list with a differently shuffled round 1 under the same ids.
+  const m=tournament.bracket?.rounds?.flatMap(r=>r.matches)?.find(x=>x.id===matchId)
+    || tournament.matches?.find(x=>x.id===matchId);
   if(!m) return;
   const p1=tournament.players[m.player1], p2=tournament.players[m.player2];
   const pid1=tournament.playerIds?.[m.player1]||null, pid2=tournament.playerIds?.[m.player2]||null;
@@ -204,24 +196,21 @@ export function startTournamentMatch(tournament, matchId){
  * Updates a tournament after a match is completed.
  * @param {string} tournamentId
  * @param {string} matchId
- * @param {number} winnerPlayerIdx
+ * @param {number} winnerSide winner within the match game: 0 = player1, 1 = player2
  */
-export async function updateTournamentMatch(tournamentId, matchId, winnerPlayerIdx){
+export async function updateTournamentMatch(tournamentId, matchId, winnerSide){
   if(!window.dartDB) return;
   const t=await window.dartDB.getTournament(tournamentId);
   if(!t) return;
   const legWins=state.cfg.legWins||[0,0];
   const score=`${legWins[0]}-${legWins[1]}`;
-  let allMatches=t.matches||[];
-  let inBracket=false;
-  let matchObj=allMatches.find(m=>m.id===matchId);
-  if(!matchObj&&t.bracket?.rounds){
-    for(const r of t.bracket.rounds){
-      const m=r.matches.find(x=>x.id===matchId);
-      if(m){matchObj=m;inBracket=true;break;}
-    }
-  }
+  // Bracket first (see startTournamentMatch).
+  let matchObj=t.bracket?.rounds?.flatMap(r=>r.matches).find(m=>m.id===matchId);
+  const inBracket=!!matchObj;
+  if(!matchObj) matchObj=(t.matches||[]).find(m=>m.id===matchId);
   if(!matchObj) return;
+  // Standings, bracket and match.winner use the index in t.players.
+  const winnerPlayerIdx=winnerSide===0?matchObj.player1:matchObj.player2;
   matchObj.status="finished"; matchObj.winner=winnerPlayerIdx; matchObj.score=score;
   const standings=t.standings||[];
   if(!inBracket){
@@ -232,8 +221,9 @@ export async function updateTournamentMatch(tournamentId, matchId, winnerPlayerI
     if(ls){ls.losses++;ls.legsFor+=legWins[winnerPlayerIdx===matchObj.player1?1:0];ls.legsAgainst+=legWins[winnerPlayerIdx===matchObj.player1?0:1];}
   }
   if(inBracket&&t.bracket?.rounds){ advanceKnockoutBracket(t.bracket.rounds, matchId, winnerPlayerIdx); }
-  const allDone=(t.matches||[]).every(m=>m.status==="finished")&&
-    (!t.bracket||t.bracket.rounds.every(r=>r.matches.every(m=>m.status==="finished"||m.status==="bye")));
+  const allDone=t.bracket
+    ? t.bracket.rounds.every(r=>r.matches.every(m=>m.status==="finished"||m.status==="bye"))
+    : (t.matches||[]).every(m=>m.status==="finished");
   let winner=null;
   if(allDone){
     if(t.format==="round_robin"){ const sorted=[...standings].sort((a,b)=>b.wins-a.wins); winner=t.players[sorted[0]?.playerIdx]||null; }
