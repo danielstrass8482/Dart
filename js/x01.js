@@ -7,7 +7,7 @@ import { buildBoard, hitFromXY, svgCoords, clearHits, redrawAllHits, clearChecko
 import { speakKeyWithCustom, speakScoreWithCustom, getAudio, queueAudio, clearAudioQueue, invalidateStaleAnnouncements } from './audio.js';
 import { announceRequires } from './speech.js';
 import { runBotTurn } from './bot.js';
-import { getTurnCheckoutPath, getPreferredCheckoutPath, getTurnSetupPath } from './checkout.js';
+import { getTurnCheckoutPath, getTurnSetupPath } from './checkout.js';
 import { t } from './i18n.js?v=3';
 import { escapeHtml, playerBadge } from './util.js';
 import { isPartyMode } from './party.js';
@@ -99,14 +99,9 @@ export function renderX01(){
   const remaining=Math.max(0, state.x01.scores[state.x01.current]-spent);
   const dartsLeft=3-state.x01.throws.length;
   const _coActive=remaining<=170&&remaining>1&&!state.x01.bust;
-  const _prefDoubles=(()=>{ if(!_coActive) return []; const pid=state.cfg.playerIds?.[state.x01.current]; const pl=state.allPlayers?.find(p=>p.id===pid); return pl?.prefDoubles||[]; })();
-  // One checkout logic (js/checkout.js): the turn's path, kept while the darts
-  // follow it. A player's preferred doubles (profile) only change the shown
-  // finish when a path of the same length exists — the voice always says the
-  // standard turn-start path.
-  const _optPath=_coActive?(getTurnCheckoutPath(state.x01.scores[state.x01.current],state.x01.throws)||""):"";
-  const _prefPath=_coActive&&_optPath?getPreferredCheckoutPath(remaining,_optPath.split(" ").length,_prefDoubles):null;
-  const co=_coActive?(_prefPath||_optPath||null):null;
+  // One checkout logic (js/checkout.js), same as the voice: the turn's path,
+  // kept while the darts follow it.
+  const co=_coActive?getTurnCheckoutPath(state.x01.scores[state.x01.current],state.x01.throws):null;
   // No finish with the darts left → setup path ("Stellen"), display only.
   const setup=!co&&!state.x01.bust&&state.x01.winner==null?getTurnSetupPath(state.x01.scores[state.x01.current],state.x01.throws):null;
   const setupHtml=setup?`<span class="co-setup-path">${t('stellen')}: ${setup.path}</span><span class="co-setup-rest">→ ${t('stellen_rest').replace('{x}',setup.rest).replace('{f}',setup.finish)}</span>`:"";

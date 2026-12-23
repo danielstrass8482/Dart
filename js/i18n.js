@@ -735,8 +735,6 @@ export const translations = {
     dart_marke_placeholder: "z.B. Target, Winmau, Unicorn",
     dart_gewicht: "DART-GEWICHT (Gramm)",
     dart_gewicht_placeholder: "z.B. 23",
-    bevorzugte_doppelfelder: "BEVORZUGTE DOPPELFELDER",
-    bevorzugte_doppelfelder_sub: "Checkout priorisiert diese Felder",
     name_erforderlich: "Name ist erforderlich.",
     speichere: "Speichere…",
     // X01-Overlays
@@ -1523,8 +1521,6 @@ export const translations = {
     dart_marke_placeholder: "e.g. Target, Winmau, Unicorn",
     dart_gewicht: "DART WEIGHT (grams)",
     dart_gewicht_placeholder: "e.g. 23",
-    bevorzugte_doppelfelder: "PREFERRED DOUBLES",
-    bevorzugte_doppelfelder_sub: "Checkout prioritises these fields",
     name_erforderlich: "Name is required.",
     speichere: "Saving…",
     // X01 overlays

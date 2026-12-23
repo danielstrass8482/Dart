@@ -115,17 +115,6 @@ const { pathToFileURL } = require("url");
   }
   check("all kept mid-turn paths valid", midOk);
 
-  // Preferred doubles (player profile, display only): same length, preferred finish, never a double setup.
-  let prefOk = true;
-  for (let r = 2; r <= 170; r++) for (const d of [1, 2, 3]) for (const pref of [[16], [8], [20, 16], [25]]) {
-    const q = C.getPreferredCheckoutPath(r, d, pref); if (!q) continue;
-    const parts = q.split(" "), std = getCheckoutPath(r, d).split(" ");
-    const fin = parts[parts.length - 1];
-    if (parts.length !== std.length || parts.reduce((a, x) => a + partValue(x), 0) !== r || !pref.map(n => n === 25 ? "Bull" : `D${n}`).includes(fin) || parts.slice(0, -1).some(isDbl)) { prefOk = false; console.error("pref", r, d, pref, q); }
-  }
-  check("preferred-double paths: same length, preferred finish, no double setup", prefOk);
-  check("preferred 56/2 with D16 = T8 D16", C.getPreferredCheckoutPath(56, 2, [16]) === "T8 D16");
-
   // Finish behaviour unchanged: snapshot taken before setup paths were added.
   const snap = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "tests", "fixtures", "checkout-finish-paths.json"), "utf8"));
   for (let r = 2; r <= 170; r++) check(`snapshot ${r}`, JSON.stringify([1, 2, 3].map(d => getCheckoutPath(r, d))) === JSON.stringify(snap.paths[r]));

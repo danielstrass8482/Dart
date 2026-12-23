@@ -93,15 +93,15 @@ const SETUP_ORDER = [
   "Bull",
 ];
 
-function solve(rest, darts, finishes = FINISH_ORDER) {
-  for (const f of finishes) if (partValue(f) === rest) return [f];
+function solve(rest, darts) {
+  for (const f of FINISH_ORDER) if (partValue(f) === rest) return [f];
   if (darts < 2) return null;
-  for (const f of finishes) {
+  for (const f of FINISH_ORDER) {
     const s = SETUP_ORDER.find(p => partValue(p) === rest - partValue(f));
     if (s) return [s, f];
   }
   if (darts < 3) return null;
-  for (const f of finishes) for (const a of SETUP_ORDER) {
+  for (const f of FINISH_ORDER) for (const a of SETUP_ORDER) {
     const s = SETUP_ORDER.find(p => partValue(p) === rest - partValue(f) - partValue(a));
     if (s) return [a, s, f];
   }
@@ -227,24 +227,6 @@ export function getTurnSetupPath(turnStart, throws = []) {
   if (!plan || left < 1 || freshPath(rest, left)) return null;
   const after = rest - plan.reduce((a, p) => a + partValue(p), 0);
   return { path: plan.join(" "), rest: after, finish: getCheckoutPath(after, 3) };
-}
-
-/**
- * Same dart count as the standard path, but finishing on one of the
- * player's preferred doubles (player profile, display only). Same setup
- * rule (singles first, never a double as setup dart). null if none / no
- * preference.
- */
-export function getPreferredCheckoutPath(remaining, dartsLeft, prefDoubles) {
-  if (!prefDoubles?.length) return null;
-  const std = freshPath(remaining, dartsLeft);
-  if (!std) return null;
-  const finishes = prefDoubles.map(n => (n === 25 ? "Bull" : `D${n}`));
-  if (finishes.includes(std[std.length - 1])) return null;   // standard already ends there
-  const p = solve(remaining, std.length, finishes);
-  // never trade the standard path for one with a double as setup dart
-  if (!p || p.length !== std.length || p.slice(0, -1).some(x => x === "Bull" || x[0] === "D")) return null;
-  return p.join(" ");
 }
 
 /**

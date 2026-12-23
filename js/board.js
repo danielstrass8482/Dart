@@ -204,7 +204,7 @@ export const SETUP_STYLE={ fillNext:"rgba(181,140,255,0.45)", fill:"rgba(181,140
  * First segment pulses strongly (next throw), rest are static and dimmer.
  * @param {SVGElement} svgEl
  * @param {number} remaining
- * @param {string|null} [customPath] optional override path (e.g. for preferred doubles)
+ * @param {string|null} [customPath] optional path already computed by the caller
  * @param {boolean} [setup] customPath is a setup path (no finish possible): SETUP_STYLE instead of gold
  */
 export function highlightCheckout(svgEl, remaining, customPath=null, setup=false){

@@ -538,8 +538,7 @@ function partToReadable(part){
  *
  * Always the STANDARD turn-start path (getCheckoutPath(remaining,3), the same
  * one the board shows at turn start) — only those 162 sentences exist as
- * clips (el_co_<remaining>); a per-player preferred-doubles path stays
- * visual-only.
+ * clips (el_co_<remaining>).
  * @param {number} remaining
  * @returns {{text:string,key:string}|null}
  */
