@@ -3,7 +3,7 @@
  */
 
 import { state } from './state.js';
-import { startX01, legDarts } from './x01.js?v=2';
+import { startX01, legDarts, legFinish } from './x01.js?v=2';
 import { startCricket } from './cricket.js';
 import { startParty, isPartyMode } from './party.js';
 import { collectHealthData } from './coach.js';
@@ -12,6 +12,7 @@ import { t } from './i18n.js?v=3';
 import { showAlert, showConfirm, showToast } from './modal.js';
 import { escapeHtml } from './util.js';
 import { newMatchId } from './legStats.js';
+import { docFinish, sumFinish, finishDocFields, quotePct } from './checkoutStats.js';
 
 let _onPlayerSelectionChanged = null;
 export function setPlayerSelectionHook(fn) { _onPlayerSelectionChanged = fn; }
@@ -68,7 +69,7 @@ export function renderPlayerList(){
     const div=document.createElement("div");
     div.className="player-item"+(selected?" selected":"");
     const avg=p.stats?.avgPerTurn?.toFixed(1)||"0.0";
-    const co=p.stats?.checkoutPct?.toFixed(0)||"0";
+    const co=quotePct(docFinish(p.stats));
     const hi=p.stats?.highscore||0;
     const displayName=escapeHtml(getDisplayName(p));
     const avatarHtml=p.photoUrl
@@ -78,7 +79,7 @@ export function renderPlayerList(){
       ${avatarHtml}
       <div style="flex:1;min-width:0">
         <div class="pi-name">${displayName}${p.nickname&&p.nickname!==p.name?`<span style="font-size:11px;color:var(--dart-text-sec);font-weight:400;margin-left:4px">(${escapeHtml(p.name)})</span>`:""}</div>
-        <div class="pi-stats">Ø ${avg} · CO ${co}% · Best ${hi}${p.dartWeight?` · ${p.dartWeight}g`:""}</div>
+        <div class="pi-stats">Ø ${avg} · CO ${co==null?"—":`${co} %`} · Best ${hi}${p.dartWeight?` · ${p.dartWeight}g`:""}</div>
       </div>
       <div class="pi-order">${selected?selIdx+1:""}</div>
       <button class="pi-delete" data-id="${p.id}" data-name="${escapeHtml(p.name)}" title="${t('spieler_loeschen_tooltip')}"><i data-lucide="x" style="width:14px;height:14px;stroke-width:2;vertical-align:middle"></i></button>`;
@@ -149,13 +150,13 @@ export function renderProfilPlayerList(){
       p.dartWeight?`${p.dartWeight}g`:"",
     ].filter(Boolean).join(" · "));
     const avg=p.stats?.avgPerTurn?.toFixed(1)||"0.0";
-    const co=p.stats?.checkoutPct?.toFixed(0)||"0";
+    const co=quotePct(docFinish(p.stats));
     return `<div style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #f0f0f0">
       ${avatarHtml}
       <div style="flex:1;min-width:0">
         <div style="font-weight:600;font-size:15px;color:var(--dart-text)">${displayName}</div>
         ${infoLine?`<div style="font-size:12px;color:var(--dart-text-sec);margin-top:2px">${infoLine}</div>`:""}
-        <div style="font-size:11px;color:#bbb;margin-top:2px">Ø ${avg} · CO ${co}%</div>
+        <div style="font-size:11px;color:#bbb;margin-top:2px">Ø ${avg} · CO ${co==null?"—":`${co} %`}</div>
       </div>
       <button data-profil-edit="${p.id}" style="padding:8px 14px;border:1px solid var(--dart-border);border-radius:8px;
         background:var(--dart-bg-card);color:var(--dart-text-sec);font-size:13px;cursor:pointer;flex-shrink:0"><i data-lucide="pencil" style="width:13px;height:13px;stroke-width:2;vertical-align:middle"></i> ${t('bearbeiten')}</button>
@@ -252,7 +253,10 @@ export async function saveGameToFirebase(winnerIdx){
       const best  = turns.length ? Math.max(...turns) : 0;
       const scatter = allT.filter(t=>t.svgX!=null&&t.svgY!=null).map(t=>({x:Math.round(t.svgX),y:Math.round(t.svgY),l:t.label,leg:t.leg||1,v:2}));
       return {name, id:state.cfg.playerIds?.[i]||null, avg3:avg, best3:best,
+        // Legacy (visits started at ≤ 170), kept for older app versions — not displayed.
         checkoutAtt:state.x01.checkoutAttempts[i], checkoutHit:state.x01.checkoutHits[i],
+        // Checkout quote per dart at a double + finish chances, since 2026-12-23 (js/checkoutStats.js).
+        ...finishDocFields(legFinish(i)),
         first9:state.x01.first9?.[i]||null,
         // Darts thrown in this leg (each leg is saved as its own game doc).
         // Only present in games saved from 2026-11-22 on — older docs can't
@@ -260,7 +264,7 @@ export async function saveGameToFirebase(winnerIdx){
         darts:legDarts(i),
         // Finishing score of this leg (winner only, else null) — since 2026-12-21.
         checkoutScore:state.x01.checkoutScores?.[i]?.length?state.x01.checkoutScores[i][state.x01.checkoutScores[i].length-1]:null,
-        doubleStats:state.x01.doubleStats?.[i]||{},
+        doubleStats:legFinish(i).fields,
         scatter, winner:i===winnerIdx};
     } else {
       const turns=state.cr.turnScores?.[i]||[];
@@ -326,6 +330,8 @@ export async function updateAllPlayerStats(){
       const playerWins=pGames.filter(g=>g.winnerId===pid).length;
       const avgs=x01Data.map(p=>p.avg3||0).filter(v=>v>0);
       const avg=avgs.length?Math.round(avgs.reduce((a,b)=>a+b,0)/avgs.length*10)/10:0;
+      // Legacy checkoutPct (visits) stays for older app versions; displayed: finish.
+      const finish=sumFinish(x01Data.map(docFinish));
       const coAtts=x01Data.reduce((s,p)=>s+(p.checkoutAtt||0),0);
       const coHits=x01Data.reduce((s,p)=>s+(p.checkoutHit||0),0);
       const coPct=coAtts>0?Math.round(coHits/coAtts*100):0;
@@ -337,6 +343,7 @@ export async function updateAllPlayerStats(){
       await window.dartDB.updatePlayerStats(pid,{
         games:pGames.length, wins:playerWins, avgPerTurn:avg, first9avg:f9avg,
         checkoutPct:coPct, highscore:best,
+        ...(finish.legs?finishDocFields(finish):{}),
         cricketGames:crGames.length, cricketAvgMarks:crAvg
       });
     }

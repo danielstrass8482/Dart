@@ -11,13 +11,15 @@
  *  - 3-dart avg = players[i].avg3 (doc) = mean of the leg's visit scores rounded
  *                 to 0.1 — the same formula the overlay uses on turnScores.
  *  - checkout   = finishing score (players[i].checkoutScore, docs since
- *                 2026-12-21) + hits/attempts (checkoutHit/checkoutAtt).
+ *                 2026-12-21) + checkout quote, and finish chances: docs since
+ *                 2026-12-23, see js/checkoutStats.js.
  * Matches: docs saved since 2026-12-21 carry matchId/legNumber/setNumber;
  * older docs are grouped like the stats tab sessions (same players, < 4 h apart,
  * plus same mode) and labelled as such.
  */
 import { t } from './i18n.js?v=3';
 import { escapeHtml } from './util.js';
+import { docFinish, fmtQuote, fmtChances } from './checkoutStats.js';
 
 /** Legs without a dart count were saved before this date (see setup.js). */
 export const DARTS_SINCE_TS = Date.UTC(2026, 10, 22);
@@ -111,7 +113,7 @@ export function groupMatches(docs, { filter = isX01Leg, legacyByTime = true } = 
 }
 
 // ── Leg table rows ────────────────────────────────────────────────
-// row = {label, winnerIdx, players:[{name, darts, avg, coScore, coHit, coAtt}]}
+// row = {label, winnerIdx, players:[{name, darts, avg, coScore, finish}]}
 
 /** Rows from a match's saved leg docs. */
 export function legRowsFromDocs(match) {
@@ -130,8 +132,7 @@ export function legRowsFromDocs(match) {
           // average in the overlay → "—" in both.
           avg: p.darts === 0 ? null : typeof p.avg3 === "number" ? p.avg3 : null,
           coScore: typeof p.checkoutScore === "number" ? p.checkoutScore : null,
-          coHit: p.checkoutHit || 0,
-          coAtt: p.checkoutAtt || 0,
+          finish: docFinish(p),
         };
       }),
     };
@@ -151,8 +152,7 @@ export function legRowsFromHistory(history, names) {
         darts: h.darts?.[i] ?? null,
         avg: turns.length ? round1(mean(turns)) : null,
         coScore: cos.length ? cos[cos.length - 1] : null,
-        coHit: h.checkoutHits?.[i] || 0,
-        coAtt: h.checkoutAttempts?.[i] || 0,
+        finish: h.finish?.[i] || null,
       };
     }),
   }));
@@ -160,26 +160,27 @@ export function legRowsFromHistory(history, names) {
 
 // ── Rendering ─────────────────────────────────────────────────────
 
-/** Leg table HTML: one row per leg, per player darts / 3-dart avg / checkout. */
+/** Leg table HTML: one row per leg, per player darts / 3-dart avg / checkout / finish chances. */
 export function renderLegTable(rows, { note = "" } = {}) {
   if (!rows.length) return "";
   const names = rows[0].players.map((p) => p.name);
-  const head1 = names.map((n) => `<th colspan="3" class="lt-pname">${escapeHtml(n)}</th>`).join("");
-  const head2 = names.map(() => `<th>${t('lt_darts')}</th><th>Ø</th><th>${t('lt_checkout')}</th>`).join("");
+  const head1 = names.map((n) => `<th colspan="4" class="lt-pname">${escapeHtml(n)}</th>`).join("");
+  const head2 = names.map(() => `<th>${t('lt_darts')}</th><th>Ø</th><th>${t('lt_checkout')}</th><th>${t('lt_finish')}</th>`).join("");
   const body = rows.map((r, ri) => {
     const cells = r.players.map((p, i) => {
       const win = i === r.winnerIdx;
-      const co = `${win && p.coScore != null ? `<strong>${p.coScore}</strong> · ` : ""}${p.coHit}/${p.coAtt}`;
-      return `<td class="lt-darts${win ? " lt-win" : ""}" data-v="${p.darts ?? ""}">${p.darts ?? "—"}</td><td data-v="${p.avg ?? ""}">${p.avg ?? "—"}</td><td class="lt-co">${co}</td>`;
+      const co = `${win && p.coScore != null ? `<strong>${p.coScore}</strong> · ` : ""}${fmtQuote(p.finish)}`;
+      return `<td class="lt-darts${win ? " lt-win" : ""}" data-v="${p.darts ?? ""}">${p.darts ?? "—"}</td><td data-v="${p.avg ?? ""}">${p.avg ?? "—"}</td><td class="lt-co">${co}</td><td class="lt-fin">${fmtChances(p.finish)}</td>`;
     }).join("");
     const w = r.players[r.winnerIdx]?.name;
     return `<tr data-leg-row="${ri}"><td class="lt-label">${escapeHtml(r.label)}</td><td class="lt-winner">${w != null ? escapeHtml(w) : "—"}</td>${cells}</tr>`;
   }).join("");
   const hasOld = rows.some((r) => r.players.some((p) => p.darts == null));
+  const hasOldCo = rows.some((r) => r.players.some((p) => !p.finish));
   return `<div class="lt-wrap"><table class="leg-table">
     <thead><tr><th rowspan="2">${t('lt_leg')}</th><th rowspan="2">${t('lt_sieger')}</th>${head1}</tr><tr>${head2}</tr></thead>
     <tbody>${body}</tbody></table>
-    <div class="lt-note">${t('lt_hinweis')}${hasOld ? ` ${t('lt_alt_hinweis')}` : ""}${note ? ` ${note}` : ""}</div></div>`;
+    <div class="lt-note">${t('lt_hinweis')}${hasOldCo ? ` ${t('lt_alt_co_hinweis')}` : ""}${hasOld ? ` ${t('lt_alt_hinweis')}` : ""}${note ? ` ${note}` : ""}</div></div>`;
 }
 
 /**

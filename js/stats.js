@@ -9,6 +9,7 @@ import { t } from './i18n.js?v=3';
 import { isPremium } from './premium.js';
 import { escapeHtml } from './util.js';
 import { renderTrendSection, renderMatchList, bindMatchList, renderCricketTrendSection, renderCricketMatchList } from './legStats.js';
+import { docFinish, sumFinish, quotePct, chancePct, missingHint, fmtQuote, fmtChances } from './checkoutStats.js';
 
 export let statsSelectedPlayer = null;
 export let statsRange = 'all';
@@ -407,9 +408,12 @@ export async function loadAndRenderStats(){
     const x01Data=pData.filter(p=>p.avg3!==undefined);
     const crData=pData.filter(p=>p.cricketAvgMarks!==undefined);
 
-    const coAtts=x01Data.reduce((s,p)=>s+(p.checkoutAtt||0),0);
-    const coHits=x01Data.reduce((s,p)=>s+(p.checkoutHit||0),0);
-    const coPct=coAtts>0?Math.round(coHits/coAtts*100):0;
+    // Checkout quote + finish chances (js/checkoutStats.js): only legs with the count.
+    const finish=sumFinish(x01Data.map(docFinish));
+    // Legs (not player entries) with/without the count, for the hint.
+    const finishLegs=x01Games.filter(g=>(g.players||[]).some(p=>(pid?p.id===pid:true)&&docFinish(p))).length;
+    const finishHint=missingHint({legs:finishLegs,missing:x01Games.length-finishLegs});
+    const pctOr=v=>v==null?"—":`${v} %`;
     const best=x01Data.reduce((m,p)=>Math.max(m,p.best3||0),0);
     const f9vals=x01Data.map(p=>p.first9||null).filter(v=>v!==null);
     const f9avg=f9vals.length?Math.round(f9vals.reduce((a,b)=>a+b,0)/f9vals.length*10)/10:null;
@@ -447,9 +451,11 @@ export async function loadAndRenderStats(){
         <div class="stat-card"><div class="s-label">${t('average')}</div><div class="s-value">${avg||"—"}</div></div>
         <div class="stat-card"><div class="s-label">${t('first9')}</div><div class="s-value">${f9avg||"—"}</div><div class="s-sub">${t('erste_9')}</div></div>
         <div class="stat-card"><div class="s-label">${t('highscore')}</div><div class="s-value">${best||"—"}</div></div>
-        <div class="stat-card"><div class="s-label">${t('checkout_quote')}</div><div class="s-value">${coPct}%</div><div class="s-sub">${coHits}/${coAtts}</div></div>
+        <div class="stat-card" data-kpi="checkout" data-v="${fmtQuote(finish)}"><div class="s-label">${t('checkout_quote')}</div><div class="s-value">${pctOr(quotePct(finish))}</div><div class="s-sub">${finish.legs?`(${finish.hits}/${finish.darts}) ${t('co_darts_doppel')}`:""}</div></div>
+        <div class="stat-card" data-kpi="finish-chances" data-v="${fmtChances(finish)}"><div class="s-label">${t('finish_chancen')}</div><div class="s-value">${finish.legs?`${finish.won}/${finish.chances}`:"—"}</div><div class="s-sub">${finish.legs?`(${pctOr(chancePct(finish))}) ${t('finish_chancen_sub')}`:""}</div></div>
         <div class="stat-card" data-kpi="darts-per-leg"><div class="s-label">${t('darts')}</div><div class="s-value">${dartsKpi.val}</div><div class="s-sub">${dartsKpi.sub}</div></div>
-      </div>`;
+      </div>
+      <div class="co-note" data-co-note>${t('co_def_hinweis')}${finishHint?` <span data-co-missing>${finishHint}</span>`:""}</div>`;
     }
 
     // Darts-per-leg trend + per-match leg table (js/legStats.js), X01 only.
@@ -473,9 +479,9 @@ export async function loadAndRenderStats(){
 
     if(!pid && state.allPlayers.length>1){
       html+=`<div class="stats-section-title">${t('spieler_vergleich')}</div>
-        <div class="history-list">
-        <div class="history-header" style="grid-template-columns:1fr 45px 45px 45px 45px 45px 55px">
-          <span>SPIELER</span><span>${t('siege')}</span><span>⌀</span><span>F9</span><span>BEST</span><span>CO%</span><span>CR ⌀M</span>
+        <div class="history-list player-cmp">
+        <div class="history-header" style="grid-template-columns:minmax(90px,1fr) 45px 45px 45px 45px 50px 55px 55px">
+          <span>SPIELER</span><span>${t('siege')}</span><span>⌀</span><span>F9</span><span>BEST</span><span>CO%</span><span>FINISH</span><span>CR ⌀M</span>
         </div>`;
       state.allPlayers.forEach(p=>{
         const pd=getPlayerData(p.id);
@@ -487,18 +493,16 @@ export async function loadAndRenderStats(){
         const pf9v=px01.map(x=>x.first9||null).filter(v=>v!==null);
         const pf9=pf9v.length?Math.round(pf9v.reduce((a,b)=>a+b,0)/pf9v.length*10)/10:null;
         const pb=px01.reduce((m,x)=>Math.max(m,x.best3||0),0);
-        const pca=px01.reduce((s,x)=>s+(x.checkoutAtt||0),0);
-        const pch=px01.reduce((s,x)=>s+(x.checkoutHit||0),0);
-        const pco=pca>0?Math.round(pch/pca*100):0;
+        const pfin=sumFinish(px01.map(docFinish));
         const pcr=pd.filter(x=>x.cricketAvgMarks!==undefined);
         const pcrv=pcr.map(x=>x.cricketAvgMarks||0).filter(v=>v>0);
         const pcrAvg=pcrv.length?Math.round(pcrv.reduce((a,b)=>a+b,0)/pcrv.length*10)/10:null;
         const col=playerColor(p.name);
-        html+=`<div class="history-row" style="grid-template-columns:1fr 45px 45px 45px 45px 45px 55px">
+        html+=`<div class="history-row" style="grid-template-columns:minmax(90px,1fr) 45px 45px 45px 45px 50px 55px 55px">
           <span style="display:flex;align-items:center;gap:6px">
             <span style="width:8px;height:8px;border-radius:50%;background:${col};display:inline-block"></span>
             <strong>${escapeHtml(p.name)}</strong></span>
-          <span>${pw}</span><span>${pavg||"—"}</span><span>${pf9||"—"}</span><span>${pb||"—"}</span><span>${pco}%</span><span>${pcrAvg||"—"}</span>
+          <span>${pw}</span><span>${pavg||"—"}</span><span>${pf9||"—"}</span><span>${pb||"—"}</span><span class="co-cell" data-co-quote="${fmtQuote(pfin)}">${pctOr(quotePct(pfin))}${pfin.legs?`<small>(${pfin.hits}/${pfin.darts})</small>`:""}</span><span class="co-cell" data-finish-chances="${fmtChances(pfin)}">${pfin.legs?`${pfin.won}/${pfin.chances}<small>(${pctOr(chancePct(pfin))})</small>`:"—"}</span><span>${pcrAvg||"—"}</span>
         </div>`;
       });
       html+=`</div>`;
@@ -557,7 +561,8 @@ export async function loadAndRenderStats(){
 
     // ── Standard stats: Doppelfeld ────────────────────────────────────
     const doubleAgg={};
-    x01Data.forEach(p=>{ if(!p.doubleStats) return; Object.entries(p.doubleStats).forEach(([field,v])=>{ if(!doubleAgg[field]) doubleAgg[field]={att:0,hit:0}; doubleAgg[field].att+=v.att||0; doubleAgg[field].hit+=v.hit||0; }); });
+    // Same legs as the checkout quote: doubleStats of older legs misses darts.
+    x01Data.forEach(p=>{ if(!docFinish(p)||!p.doubleStats) return; Object.entries(p.doubleStats).forEach(([field,v])=>{ if(!doubleAgg[field]) doubleAgg[field]={att:0,hit:0}; doubleAgg[field].att+=v.att||0; doubleAgg[field].hit+=v.hit||0; }); });
     const doubleEntries=Object.entries(doubleAgg).map(([f,v])=>({field:f,att:v.att,hit:v.hit,pct:v.att>0?Math.round(v.hit/v.att*100):0})).filter(e=>e.att>=1).sort((a,b)=>b.att-a.att);
     const bestDouble=doubleEntries.filter(e=>e.att>=3).sort((a,b)=>b.pct-a.pct)[0];
     const worstDouble=doubleEntries.filter(e=>e.att>=3).sort((a,b)=>a.pct-b.pct)[0];
@@ -586,7 +591,9 @@ export async function loadAndRenderStats(){
           <span style="font-weight:700;color:${color}">${e.pct}%</span>
         </div>`;
       });
-      html+=`</div>`;
+      html+=`</div>${finishHint?`<div class="co-note">${finishHint}</div>`:""}`;
+    } else if(x01Data.some(p=>!docFinish(p)&&Object.keys(p.doubleStats||{}).length)){
+      html+=`<div class="stats-section-title">${t('doppelfeld_stat')}</div><div class="co-note" data-doubles-old>${finishHint}</div>`;
     }
 
     html+=`<div id="coach-history-stats" style="margin-top:12px"></div>`;
@@ -642,7 +649,9 @@ export async function loadAndRenderStats(){
         avg:    {label:"3-Dart Average", extract:(g,pid)=>{ const p=(g.players||[]).find(x=>pid?x.id===pid:true); return p?.avg3||null; }},
         f9:     {label:"First 9 Ø",     extract:(g,pid)=>{ const p=(g.players||[]).find(x=>pid?x.id===pid:true); return p?.first9||null; }},
         best:   {label:"Highscore",     extract:(g,pid)=>{ const p=(g.players||[]).find(x=>pid?x.id===pid:true); return p?.best3||null; }},
-        co:     {label:"Checkout %",    extract:(g,pid)=>{ const p=(g.players||[]).find(x=>pid?x.id===pid:true); if(!p||!p.checkoutAtt) return null; return Math.round(p.checkoutHit/p.checkoutAtt*100); }},
+        co:     {label:"Checkout %",    extract:(g,pid)=>{ const p=(g.players||[]).find(x=>pid?x.id===pid:true); return quotePct(docFinish(p)); },
+          // A day = its hits ÷ its darts, not the mean of the legs' percentages.
+          day:(gs,pid)=>quotePct(sumFinish(gs.map(g=>docFinish((g.players||[]).find(x=>pid?x.id===pid:true))))), empty:'co_verlauf_leer'},
         rounds: {label:"Darts",         extract:(g)=>g.rounds?g.rounds*3:null},
         crmarks:{label:"Cricket ⌀M",   extract:(g,pid)=>{ const p=(g.players||[]).find(x=>pid?x.id===pid:true); return p?.cricketAvgMarks||null; }}
       };
@@ -670,8 +679,10 @@ export async function loadAndRenderStats(){
           const wrap=document.querySelector(".chart-wrap");
           const hint=document.getElementById("chart-min-hint");
           if(!wrap||!hint) return;
-          const met=activeTrendMode==="partien"?chartGames.length>=2:getDailyData().length>=2;
-          const msg=activeTrendMode==="partien"?t('trend_min_partien'):t('trend_min_tage');
+          const kpi=KPI_DEFS[activeKPI];
+          const noData=!!kpi.empty&&!chartGames.some(g=>kpi.extract(g,pid)!==null);
+          const met=!noData&&(activeTrendMode==="partien"?chartGames.length>=2:getDailyData().length>=2);
+          const msg=noData?t(kpi.empty):activeTrendMode==="partien"?t('trend_min_partien'):t('trend_min_tage');
           wrap.style.opacity=met?"":"0.4";
           wrap.style.pointerEvents=met?"":"none";
           hint.style.display=met?"none":"flex";
@@ -704,7 +715,7 @@ export async function loadAndRenderStats(){
             const dayData=getDailyData();
             if(dayData.length<2) return;
             xData=dayData;
-            vals=dayData.map(day=>{ const vs=day.games.map(g=>kpi.extract(g,pid)).filter(v=>v!==null); return vs.length?Math.round(vs.reduce((a,b)=>a+b,0)/vs.length*10)/10:null; });
+            vals=dayData.map(day=>{ if(kpi.day) return kpi.day(day.games,pid); const vs=day.games.map(g=>kpi.extract(g,pid)).filter(v=>v!==null); return vs.length?Math.round(vs.reduce((a,b)=>a+b,0)/vs.length*10)/10:null; });
           }
 
           const step=Math.max(1,Math.floor(xData.length/6));
@@ -769,6 +780,7 @@ export async function loadAndRenderStats(){
             activeKPI=btn.dataset.kpi;
             document.querySelectorAll(".chart-kpi-btn").forEach(b=>styleKpiBtn(b, b.dataset.kpi===activeKPI));
             updateChartTitle();
+            updateChartVisibility();
             drawChart();
           });
         });

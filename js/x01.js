@@ -8,6 +8,7 @@ import { speakKeyWithCustom, speakScoreWithCustom, getAudio, queueAudio, clearAu
 import { announceRequires } from './speech.js';
 import { runBotTurn } from './bot.js';
 import { getTurnCheckoutPath, getTurnSetupPath } from './checkout.js';
+import { emptyFinish, addFinish, visitFinish, sumFinish, quotePct, chancePct, fmtQuote, fmtChances } from './checkoutStats.js';
 import { t } from './i18n.js?v=3';
 import { escapeHtml, playerBadge } from './util.js';
 import { isPartyMode } from './party.js';
@@ -65,7 +66,9 @@ export async function startX01(starter=0){
     checkoutHits: state.cfg.players.map(()=>0),
     checkoutScores: state.cfg.players.map(()=>[]),
     checkoutAttemptThisTurn: false,
-    doubleStats: state.cfg.players.map(()=>({})),
+    // Darts at a double / finish chances of the completed visits (js/checkoutStats.js);
+    // the visit in progress is added by legFinish(). Restored by Undo.
+    finish: state.cfg.players.map(()=>emptyFinish()),
     bouncers: state.cfg.players.map(()=>0),
     // Darts thrown per completed turn (1-3; busts end early). Undo restores it
     // from x01Snapshot(), so retracted darts never count. See legDarts().
@@ -330,7 +333,8 @@ export function processX01Hit(hit, svgX=null, svgY=null){
 
   const throwObj={...hit,svgX,svgY,leg:state.cfg.currentLeg||1};
 
-  // PDC checkout attempt: count once per turn when score at turn-start ≤170
+  // Legacy checkoutAtt (visits started at ≤170), still saved for older app
+  // versions; the displayed quote comes from legFinish().
   if(state.x01.throws.length===0&&
      state.x01.scores[state.x01.current]<=170&&
      state.x01.scores[state.x01.current]>1&&
@@ -362,9 +366,6 @@ export function processX01Hit(hit, svgX=null, svgY=null){
   const prevSpent=spent-hit.score;
   const prevRemaining=state.x01.scores[state.x01.current]-prevSpent;
   const tent=prevRemaining-hit.score;
-
-  if(prevRemaining<=40&&prevRemaining%2===0&&prevRemaining>1)
-    trackDoubleAttempt(state.x01.current, prevRemaining, hit);
 
   if(tent<0||tent===1){
     state.x01.bust=true;
@@ -416,13 +417,9 @@ export function processX01Hit(hit, svgX=null, svgY=null){
 export function handleBouncer(){
   if(!state.x01||state.x01.winner||state.x01.bust||state.x01.throws.length>=3) return;
   const pi=state.x01.current;
-  const spent=state.x01.throws.reduce((s,t)=>s+t.score,0);
-  const remaining=state.x01.scores[pi]-spent;
   // Full snapshot first: the old {scores,throws,bust}-only entry made Undo
   // right after a bouncer throw (historicLens undefined) and corrupt the turn.
   state.x01.history.push(x01Snapshot());
-  if(remaining<=40&&remaining%2===0&&remaining>1)
-    trackDoubleAttempt(pi, remaining, {label:"↩",bouncer:true});
   state.x01.bouncers[pi]++;
   state.x01.throws.push({score:0,label:"↩",bouncer:true,miss:false});
   renderX01();
@@ -516,6 +513,7 @@ export function x01Snapshot(){
     lastTurnThrows:x.lastTurnThrows.map(a=>[...a]),
     turnScores:x.turnScores.map(a=>[...a]),
     turnDarts:(x.turnDarts||[]).map(a=>[...a]),
+    finish:[...(x.finish||[])],
     bouncers:[...(x.bouncers||[])],
     // Co-op: value ladder position, per-value results, checkouts — so Undo
     // also works across a checkout (back to the previous value).
@@ -523,9 +521,30 @@ export function x01Snapshot(){
   };
 }
 
-/** Records how many darts player pi threw in the turn that is ending now. */
+/**
+ * Records the turn of player pi that is ending now: number of darts, darts at
+ * a double, finish chance. Every path that ends a turn calls this BEFORE it
+ * changes scores/throws.
+ */
 export function recordTurnDarts(pi){
   if(state.x01.turnDarts?.[pi]) state.x01.turnDarts[pi].push(state.x01.throws.length);
+  if(state.x01.finish?.[pi]) state.x01.finish[pi]=addFinish(state.x01.finish[pi],currentVisitFinish(pi));
+}
+
+/** Counts of the visit in progress. After a checkout scores[pi] is already 0: it started at the sum of its darts. */
+function currentVisitFinish(pi){
+  const x=state.x01;
+  return visitFinish(x.scores[pi]||x.throws.reduce((s,t)=>s+t.score,0),x.throws);
+}
+
+/**
+ * Darts at a double / checkouts / finish chances of player i in the current
+ * leg: completed turns + the turn in progress (same scope as legDarts()).
+ */
+export function legFinish(i){
+  const x=state.x01;
+  if(!x?.finish?.[i]) return null;
+  return x.current===i?addFinish(x.finish[i],currentVisitFinish(i)):x.finish[i];
 }
 
 /**
@@ -636,7 +655,6 @@ function buildTvStatsHTML(players, mode, legLabel, big=false) {
 
   if (players.length === 1) {
     const s = players[0];
-    const coPct = s.coAtt>0 ? `${s.coHit}/${s.coAtt} (${s.coPct}%)` : '—';
     // Solo: darts go next to the WINNER badge (same badge height, same line),
     // so the header and everything below it keep their exact position.
     const dartsBadge = s.darts!=null
@@ -652,7 +670,8 @@ function buildTvStatsHTML(players, mode, legLabel, big=false) {
         <div class="tv-single-row"><span class="tv-single-label">180s</span><span class="tv-single-val">${s.s180}</span></div>
         <div class="tv-single-row"><span class="tv-single-label">140+</span><span class="tv-single-val">${s.s140}</span></div>
         <div class="tv-single-row"><span class="tv-single-label">100+</span><span class="tv-single-val">${s.s100}</span></div>
-        <div class="tv-single-row"><span class="tv-single-label">CHECKOUT %</span><span class="tv-single-val">${coPct}</span></div>
+        <div class="tv-single-row"><span class="tv-single-label">CHECKOUT %</span><span class="tv-single-val" data-co-quote>${fmtQuote(s.finish)}</span></div>
+        <div class="tv-single-row"><span class="tv-single-label">${t('finish_chancen')}</span><span class="tv-single-val" data-finish-chances>${fmtChances(s.finish)}</span></div>
         ${s.highCo>0?`<div class="tv-single-row"><span class="tv-single-label">HIGHEST CHECKOUT</span><span class="tv-single-val">${s.highCo}</span></div>`:''}
         ${s.scoreLabel?`<div class="tv-single-row"><span class="tv-single-label">${s.scoreLabel}</span><span class="tv-single-val">${s.score}</span></div>`:''}
       </div>
@@ -662,8 +681,6 @@ function buildTvStatsHTML(players, mode, legLabel, big=false) {
 
   // 2-player TV comparison
   const [p1, p2] = players;
-  const co1 = p1.coAtt>0?`${p1.coHit}/${p1.coAtt} (${p1.coPct}%)`:`0/${p1.coAtt||0}`;
-  const co2 = p2.coAtt>0?`${p2.coHit}/${p2.coAtt} (${p2.coPct}%)`:`0/${p2.coAtt||0}`;
   const hasHighCo = p1.highCo>0||p2.highCo>0;
   const headerScore = p1.score!=null
     ? `<div class="tv-result-score">${p1.score}<span class="tv-result-sep">:</span>${p2.score}</div><div class="tv-result-label">${p1.scoreLabel||''}</div>`
@@ -696,7 +713,8 @@ function buildTvStatsHTML(players, mode, legLabel, big=false) {
       ${statRow('180s',p1.s180,p2.s180)}
       ${statRow('140+',p1.s140,p2.s140)}
       ${statRow('100+',p1.s100,p2.s100)}
-      ${statRow('CHECKOUT %',p1.coPct,p2.coPct,co1,co2)}
+      ${statRow('CHECKOUT %',quotePct(p1.finish),quotePct(p2.finish),`<span data-co-quote>${fmtQuote(p1.finish)}</span>`,`<span data-co-quote>${fmtQuote(p2.finish)}</span>`)}
+      ${statRow(t('finish_chancen'),chancePct(p1.finish),chancePct(p2.finish),`<span data-finish-chances>${fmtChances(p1.finish)}</span>`,`<span data-finish-chances>${fmtChances(p2.finish)}</span>`)}
       ${hasHighCo?statRow('HIGHEST CHECKOUT',p1.highCo,p2.highCo,p1.highCo||'—',p2.highCo||'—'):''}
       ${p1.scoreLabel?statRow(p1.scoreLabel,p1.score,p2.score):''}
     </div>
@@ -733,6 +751,7 @@ export function handleLegWin(winnerIdx){
     checkoutHits: state.cfg.players.map((_,i)=>state.x01.checkoutHits?.[i]||0),
     checkoutScores: state.cfg.players.map((_,i)=>[...(state.x01.checkoutScores?.[i]||[])]),
     darts: state.cfg.players.map((_,i)=>legDarts(i)),
+    finish: state.cfg.players.map((_,i)=>legFinish(i)),
     throws: state.cfg.players.map((_,i)=>[
       ...state.x01.historicThrows[i].filter(t=>t.svgX!=null),
       ...(state.x01.current===i?state.x01.throws.filter(t=>t.svgX!=null):[])
@@ -810,20 +829,19 @@ const _toMiniDot=t=>({x:t.svgX,y:t.svgY,v:2,miss:t.miss,label:t.label});
  * consumed by buildTvStatsHTML, from raw turn/checkout/throw data. Shared by
  * the live leg overlay, the match-total view, and drilling into any
  * individual leg's history after the match has ended.
- * @param {Array<{turns:number[],coAtt:number,coHit:number,allCheckouts:number[],dots:object[]}>} perPlayer
+ * @param {Array<{turns:number[],finish:object|null,allCheckouts:number[],dots:object[]}>} perPlayer
  * @param {number} winnerIdx
  * @param {boolean} withMatchScore include SETS/LEGS WON row (match-total view only)
  */
 function buildPlayerStats(perPlayer, winnerIdx, withMatchScore=false){
   return state.cfg.players.map((p,i)=>{
     if(state.cfg.isBot?.[i]) return null;
-    const {turns,coAtt,coHit,allCheckouts,dots,darts=null,dartsLegs=1}=perPlayer[i];
+    const {turns,finish,allCheckouts,dots,darts=null,dartsLegs=1}=perPlayer[i];
     if(!turns.length) return null;
     const avg=Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10;
     const s180=turns.filter(v=>v===180).length;
     const s140=turns.filter(v=>v>=140&&v<180).length;
     const s100=turns.filter(v=>v>=100&&v<140).length;
-    const coPct=coAtt>0?Math.round(coHit/coAtt*100):0;
     const highCo=allCheckouts.length?Math.max(...allCheckouts):0;
     const pid=state.cfg.playerIds?.[i];
     const playerObj=state.allPlayers?.find(pl=>pl.id===pid);
@@ -838,7 +856,7 @@ function buildPlayerStats(perPlayer, winnerIdx, withMatchScore=false){
     // Match total over >1 leg: "total (Ø per leg)"; a single leg: just the count.
     const dartsAvg=darts!=null&&dartsLegs>1?Math.round(darts/dartsLegs*10)/10:null;
     const dartsDisp=darts==null?null:dartsAvg!=null?`${darts} (Ø ${dartsAvg})`:`${darts}`;
-    return {avg,s180,s140,s100,coAtt,coHit,coPct,highCo,displayName,photoUrl,isWinner,idx:i,dots,score,scoreLabel,darts,dartsAvg,dartsDisp};
+    return {avg,s180,s140,s100,finish,highCo,displayName,photoUrl,isWinner,idx:i,dots,score,scoreLabel,darts,dartsAvg,dartsDisp};
   }).filter(Boolean);
 }
 
@@ -866,12 +884,11 @@ function _matchDarts(i){
   return {darts:legs.reduce((a,l)=>a+l.darts[i],0), dartsLegs:legs.length};
 }
 
-/** Builds the {turns,coAtt,coHit,allCheckouts,dots} array for the combined match total (all legs so far). */
+/** Builds the {turns,finish,allCheckouts,dots} array for the combined match total (all legs so far). */
 function _matchTotalPerPlayer(){
   return state.cfg.players.map((_,i)=>({
     turns: [...(state.cfg.accumulated?.turnScores?.[i]||[]),...(state.x01.turnScores[i]||[])],
-    coAtt: (state.cfg.accumulated?.checkoutAttempts?.[i]||0)+(state.x01.checkoutAttempts?.[i]||0),
-    coHit: (state.cfg.accumulated?.checkoutHits?.[i]||0)+(state.x01.checkoutHits?.[i]||0),
+    finish: sumFinish((state.cfg.legStatsHistory||[]).map(l=>l.finish?.[i])),
     allCheckouts: [...(state.cfg.accumulated?.checkoutScores?.[i]||[]),...(state.x01.checkoutScores?.[i]||[])],
     ..._matchDarts(i),
     dots: [
@@ -900,8 +917,7 @@ function _renderWinnerLegView(legIdx, matchWinnerIdx){
   if(!leg) return;
   const perPlayer=state.cfg.players.map((_,i)=>({
     turns: leg.turnScores[i]||[],
-    coAtt: leg.checkoutAttempts[i]||0,
-    coHit: leg.checkoutHits[i]||0,
+    finish: leg.finish?.[i]||null,
     allCheckouts: leg.checkoutScores[i]||[],
     darts: leg.darts?.[i]??null,
     dots: (leg.throws[i]||[]).map(_toMiniDot)
@@ -1003,8 +1019,7 @@ export function showWinner(name, round, isLeg=false, legLabel=null){
     if(isLeg){
       const perPlayer=state.cfg.players.map((_,i)=>({
         turns: state.x01.turnScores[i]||[],
-        coAtt: state.x01.checkoutAttempts[i]||0,
-        coHit: state.x01.checkoutHits[i]||0,
+        finish: legFinish(i),
         allCheckouts: state.x01.checkoutScores?.[i]||[],
         darts: legDarts(i),
         dots: [
@@ -1053,30 +1068,13 @@ export function showWinner(name, round, isLeg=false, legLabel=null){
 }
 
 /**
- * Tracks double field attempt/hit statistics.
- * @param {number} playerIdx
- * @param {number} remaining
- * @param {{label:string, score:number}} hit
- */
-export function trackDoubleAttempt(playerIdx, remaining, hit){
-  if(remaining<=0||remaining>40||remaining%2!==0) return;
-  const targetDouble=remaining/2;
-  const key=`D${targetDouble}`;
-  if(!state.x01.doubleStats[playerIdx][key])
-    state.x01.doubleStats[playerIdx][key]={att:0,hit:0};
-  state.x01.doubleStats[playerIdx][key].att++;
-  if(hit.score===remaining&&(hit.label===`D${targetDouble}`||hit.label==="Bull"))
-    state.x01.doubleStats[playerIdx][key].hit++;
-}
-
-/**
  * Gets double stats formatted for coach analysis.
  * @param {number} playerIdx
  * @returns {Array|null}
  */
 export function getDoubleStatsForCoach(playerIdx){
-  const ds=state.x01.doubleStats[playerIdx];
-  if(!Object.keys(ds).length) return null;
+  const ds=legFinish(playerIdx)?.fields;
+  if(!ds||!Object.keys(ds).length) return null;
   const entries=Object.entries(ds)
     .map(([k,v])=>({field:k,att:v.att,hit:v.hit,pct:v.att>0?Math.round(v.hit/v.att*100):0}))
     .filter(e=>e.att>=2)

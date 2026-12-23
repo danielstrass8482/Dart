@@ -124,14 +124,15 @@ await play("out");                         // leg 2: [100]
 await clickId("btn-next-leg-analysis"); await page.waitForTimeout(500);
 await play("miss", "miss", "out");         // leg 3: [0,0,100] → match won 3:0
 await clickId("tab-btn-analysis");
-const hist = await page.evaluate(async () => (await import("./js/state.js")).state.cfg.legStatsHistory.map((l) => ({ ts: l.turnScores[0], a: l.checkoutAttempts[0], h: l.checkoutHits[0] })));
+const hist = await page.evaluate(async () => (await import("./js/state.js")).state.cfg.legStatsHistory.map((l) => ({ ts: l.turnScores[0], a: l.finish[0].darts, h: l.finish[0].hits, c: l.finish[0].chances, w: l.finish[0].won })));
 check(hist.length === 3 && JSON.stringify(hist.map((l) => l.ts)) === "[[0,100],[100],[0,0,100]]", `3 legs recorded (${JSON.stringify(hist.map((l) => l.ts))})`);
 let r = await run("btn-coach-winner", "coach-output-winner", "STUB-ANALYSE");
 const matchBlock = r.prompt.split("=== GESAMTES MATCH (alle 3 Legs) ===")[1] || "";
+const fc = hist.reduce((a, l) => a + l.c, 0), fw = hist.reduce((a, l) => a + l.w, 0);
 const coAtt = hist.reduce((a, l) => a + l.a, 0), coHit = hist.reduce((a, l) => a + l.h, 0);
 // hand calculation: turns 0,100,100,0,0,100 → Ø 50, best 100; first 3 turns of leg 3 (0,0,100) → First-9 33.3
 check(matchBlock.includes("Sam: Ø 50, Best 100, "), `MATCH block: Ø 50, Best 100 (${matchBlock.split("\n")[1] || "—"})`);
-check(matchBlock.includes(`Checkout ${coHit}/${coAtt}`) && coAtt >= 3, `MATCH block: checkouts summed over all legs (${coHit}/${coAtt})`);
+check(matchBlock.includes(`Checkout-Quote ${Math.round(coHit / coAtt * 100)} % (${coHit}/${coAtt}), Finish-Chancen ${fw}/${fc} (${Math.round(fw / fc * 100)} %)`) && coAtt >= 3, `MATCH block: checkouts summed over all legs (${coHit}/${coAtt})`);
 check(matchBlock.includes("First-9: 33.3"), "MATCH block: First-9 from the legs with ≥ 3 visits");
 check(!r.prompt.includes("=== LETZTE PARTIE ==="), "last-leg-only block is gone for MATCH");
 // LEG chip unchanged: leg 3 only

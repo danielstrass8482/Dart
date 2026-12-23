@@ -145,7 +145,7 @@ check(highlighted(p, 1), `second human highlighted (pressed ${p.pressed}, gold $
 check(p.labels[0] !== p.labels[1], `same name: buttons still distinguishable (${p.labels.join(" | ")})`);
 let r = await analyse("btn-coach-leg", "coach-output-leg");
 check(r.count === 1 && isPromptOf(r.prompt, "b", { stats: false }), "request uses the second human's games");
-check(/GEWONNEN/.test(lastGame(r.prompt)) && lastGame(r.prompt).includes("Checkout 1/1"), "leg figures are the second human's");
+check(/GEWONNEN/.test(lastGame(r.prompt)) && /Checkout-Quote 100 % \(1\/1\), Finish-Chancen 1\/1 \(100 %\)/.test(lastGame(r.prompt)), "leg figures are the second human's");
 check(r.saved.playerId === "pid-b" && r.saved.type === "leg", `saved under the second human (${r.saved.playerId}, ${r.saved.type})`);
 
 await pick("coach-leg-player-btns", 0);

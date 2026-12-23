@@ -77,7 +77,7 @@ import { runBotTurn, BOT_PERSONALITIES } from './bot.js';
 
 // ── X01 ──────────────────────────────────────────────────────────
 import { COOP_DEFAULT, snapCheckoutable, coopLadder, coopSkipped, coopRangeError, hideCoopResult } from './coop.js';
-import { startX01, renderX01, handleX01Click, processX01Hit, advanceX01, handleLegWin, showWinner, handleBouncer, trackDoubleAttempt, getDoubleStatsForCoach, showTargetOverlay, showTargetFeedback, calcTargetDistance, afterUndoAnnouncements } from './x01.js?v=2';
+import { startX01, renderX01, handleX01Click, processX01Hit, advanceX01, handleLegWin, showWinner, handleBouncer, legFinish, getDoubleStatsForCoach, showTargetOverlay, showTargetFeedback, calcTargetDistance, afterUndoAnnouncements } from './x01.js?v=2';
 
 // ── Cricket ──────────────────────────────────────────────────────
 import { startCricket, renderCricket, handleCricketClick, advanceCricket, cancelCricketAdvance, setCricketBoard } from './cricket.js';
@@ -305,6 +305,7 @@ document.getElementById("x01-undo").addEventListener("click",()=>{
   state.x01.lastTurnThrows=last.lastTurnThrows.map(a=>[...a]);
   state.x01.turnScores=last.turnScores.map(a=>[...a]);
   if(last.turnDarts) state.x01.turnDarts=last.turnDarts.map(a=>[...a]);
+  if(last.finish) state.x01.finish=[...last.finish];
   if(last.bouncers) state.x01.bouncers=[...last.bouncers];
   if(last.coop) state.x01.coop=JSON.parse(JSON.stringify(last.coop));
   state.x01.winner=null;
@@ -446,7 +447,7 @@ document.getElementById("btn-coach-leg")?.addEventListener("click",async(e)=>{
     // Cricket never uses X01 figures: Ø marks per visit of this leg (= cricketAvgMarks).
     const sessionStats=isCricketLeg
       ? { mode, rounds:state.cr.round, legOnly:true, players:[{ name:playerName, id:pid, avgMarks:avg, winner:state.cr.winner===i }] }
-      : { mode, rounds:state.x01.round, legOnly:true, players:[{ name:playerName, id:pid, x01Idx:i, avg3:avg, best3:best, checkoutAtt:state.x01.checkoutAttempts?.[i]||0, checkoutHit:state.x01.checkoutHits?.[i]||0, first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i }] };
+      : { mode, rounds:state.x01.round, legOnly:true, players:[{ name:playerName, id:pid, x01Idx:i, avg3:avg, best3:best, finish:legFinish(i), first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i }] };
     const access=await canUseFeature("coachAnalysis");
     if(!access.allowed){ showPremiumOverlay("coachAnalysis"); return; }
     await ensureGamesLoaded();
@@ -1263,19 +1264,19 @@ document.getElementById("btn-coach-winner").addEventListener("click",async()=>{
         const best=turns.length?Math.max(...turns):0;
         const first9=turns.length>=3?Math.round(turns.slice(0,3).reduce((a,b)=>a+b,0)/3*10)/10:null;
         rounds=turns.length;
-        player={ x01Idx:i, avg3:avg, best3:best, checkoutAtt:leg.checkoutAttempts[i]||0, checkoutHit:leg.checkoutHits[i]||0, first9, winner:leg.winnerIdx===i };
+        player={ x01Idx:i, avg3:avg, best3:best, finish:leg.finish?.[i]||null, first9, winner:leg.winnerIdx===i };
       } else if(hist.length){
         // MATCH chip: all legs of the match (same source as the TOTAL chip), not just the last one.
         const m=matchTotalsForPlayer(hist,i);
         avg=m.avg3;
         rounds=hist.reduce((a,l)=>a+Math.max(0,...(l.turnScores||[]).map(ts=>ts?.length||0)),0);
-        player={ x01Idx:i, avg3:m.avg3, best3:m.best3, checkoutAtt:m.checkoutAtt, checkoutHit:m.checkoutHit, first9:m.first9, winner:state.x01.winner===i, matchLegs:m.legs };
+        player={ x01Idx:i, avg3:m.avg3, best3:m.best3, finish:m.finish, first9:m.first9, winner:state.x01.winner===i, matchLegs:m.legs };
       } else {
         const turns=state.x01.turnScores?.[i]||[];
         avg=turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0;
         const best=turns.length?Math.max(...turns):0;
         rounds=state.x01.round;
-        player={ x01Idx:i, avg3:avg, best3:best, checkoutAtt:state.x01.checkoutAttempts?.[i]||0, checkoutHit:state.x01.checkoutHits?.[i]||0, first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i };
+        player={ x01Idx:i, avg3:avg, best3:best, finish:legFinish(i), first9:state.x01.first9?.[i]||null, winner:state.x01.winner===i };
       }
     } else if(isCricket){
       // One leg (chip) or the whole match: all legs' visits (1 leg = the game, as before).

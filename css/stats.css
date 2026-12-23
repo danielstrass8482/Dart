@@ -104,3 +104,10 @@
 .leg-stats .leg-table td.lt-label, .leg-stats .leg-table td.lt-winner { text-align: left; }
 .leg-stats .leg-table td.lt-win { color: var(--dart-gold); font-weight: 700; }
 #winner-summary .leg-stats { padding: 4px 8px 12px; }
+
+/* Checkout quote / finish chances (js/checkoutStats.js) */
+.co-note { font-size: 11px; color: var(--dart-text-sec); margin: -4px 2px 14px; line-height: 1.4; }
+.co-cell { white-space: nowrap; }
+.co-cell small { display: block; font-size: 10px; color: var(--dart-text-sec); }
+.player-cmp { overflow-x: auto; }
+.player-cmp .history-header, .player-cmp .history-row { min-width: 520px; }

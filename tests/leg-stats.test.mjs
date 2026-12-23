@@ -40,6 +40,9 @@ const leg2 = (ts, winD, d, m, extra = {}) => ({
   players: [pl(D, "Dani", { winner: winD, ...d }), pl(M, "Matze", { winner: !winD, ...m })],
 });
 const docs = [];
+// New count (docs since 2026-12-23): twice as many darts at a double as chances, so the two figures differ.
+const withFinish = (p) => ({ ...p, dartsAtDouble: 2 * p.checkoutAtt, checkoutHits: p.checkoutHit, finishChances: p.checkoutAtt, finishChancesWon: p.checkoutHit });
+const OLD_LEGS = 3;
 // old (before darts were counted)
 const OLD = Date.UTC(2026, 9, 1, 18);
 docs.push(leg2(OLD, true, { avg3: 40.1, checkoutAtt: 2, checkoutHit: 1 }, { avg3: 35, checkoutAtt: 1, checkoutHit: 0 }));
@@ -73,23 +76,25 @@ docs.push({ ...leg2(NOW - 3 * DAY + 600000, true, { darts: 18, avg3: 50.2, check
 // Cricket must not appear
 docs.push({ ts: NOW - DAY, mode: "Cricket", playerIds: [D, M], winnerId: D, players: [{ id: D, name: "Dani", winner: true, cricketAvgMarks: 2 }, { id: M, name: "Matze", winner: false, cricketAvgMarks: 1 }] });
 
-// Expected leg tables: [label, winner, Dani darts, Ø, CO, Matze darts, Ø, CO]
+docs.forEach((g, i) => { if (i >= OLD_LEGS && g.mode !== "Cricket") g.players = g.players.map(withFinish); });
+// Expected leg tables: [label, winner, Dani darts, Ø, checkout quote, finish chances, Matze …]
+const q = (h, a, co) => [`${co ? `${co} · ` : ""}${a ? `${Math.round(h / (2 * a) * 100)} %` : "—"} (${h}/${2 * a})`, a ? `${h}/${a} (${Math.round(h / a * 100)} %)` : "0/0"];
 const EXPECT_A = [
-  ["Leg 1", "Dani", "18", "83.5", "40 · 1/2", "15", "70.2", "0/0"],
-  ["Leg 2", "Matze", "21", "60", "0/3", "21", "71.6", "81 · 1/1"],
-  ["Leg 3", "Dani", "24", "62.6", "16 · 1/4", "22", "55", "0/2"],
+  ["Leg 1", "Dani", "18", "83.5", ...q(1, 2, 40), "15", "70.2", ...q(0, 0)],
+  ["Leg 2", "Matze", "21", "60", ...q(0, 3), "21", "71.6", ...q(1, 1, 81)],
+  ["Leg 3", "Dani", "24", "62.6", ...q(1, 4, 16), "22", "55", ...q(0, 2)],
 ];
 const EXPECT_B = [
-  ["Set 1 · Leg 1", "Dani", "15", "100.2", "121 · 1/1", "15", "90", "0/0"],
-  ["Set 1 · Leg 2", "Matze", "20", "70", "0/2", "18", "83.5", "1/1"], // Matze's finish score not stored → hits/attempts only
-  ["Set 1 · Leg 3", "Dani", "30", "50.1", "2 · 1/6", "30", "48", "0/3"],
-  ["Set 2 · Leg 1", "Dani", "12", "125.3", "141 · 1/1", "9", "99", "0/0"],
-  ["Set 2 · Leg 2", "Dani", "21", "71.6", "36 · 1/2", "21", "66.6", "0/2"],
+  ["Set 1 · Leg 1", "Dani", "15", "100.2", ...q(1, 1, 121), "15", "90", ...q(0, 0)],
+  ["Set 1 · Leg 2", "Matze", "20", "70", ...q(0, 2), "18", "83.5", ...q(1, 1)], // Matze's finish score not stored → hits/attempts only
+  ["Set 1 · Leg 3", "Dani", "30", "50.1", ...q(1, 6, 2), "30", "48", ...q(0, 3)],
+  ["Set 2 · Leg 1", "Dani", "12", "125.3", ...q(1, 1, 141), "9", "99", ...q(0, 0)],
+  ["Set 2 · Leg 2", "Dani", "21", "71.6", ...q(1, 2, 36), "21", "66.6", ...q(0, 2)],
 ];
 const EXPECT_OLD = [
-  ["Leg 1", "Dani", "—", "40.1", "1/2", "—", "35", "0/1"],
-  ["Leg 2", "Matze", "—", "38", "0/0", "—", "41", "1/3"],
-  ["Leg 3", "Dani", "—", "44", "1/1", "—", "30", "0/0"],
+  ["Leg 1", "Dani", "—", "40.1", "—", "—", "—", "35", "—", "—"],
+  ["Leg 2", "Matze", "—", "38", "—", "—", "—", "41", "—", "—"],
+  ["Leg 3", "Dani", "—", "44", "—", "—", "—", "30", "—", "—"],
 ];
 
 // ── Browser ──────────────────────────────────────────────────────
@@ -265,12 +270,13 @@ check(chipDarts.hasBtn, "LEG TABLE button next to the chips");
 await page.evaluate(() => document.querySelector("#winner-leg-selector .winner-leg-table-btn").click());
 const ovRows = await tableRows("#winner-summary [data-overlay-leg-table]");
 console.log("   overlay rows:", JSON.stringify(ovRows));
-eq(ovRows.map((r) => [r[0], r[1], r[2], r[5]]), [["Leg 1", "Dani", "5", "3"], ["Leg 2", "Matze", "3", "4"], ["Leg 3", "Dani", "3", "0"]], "overlay table: labels, winner, darts");
+eq(ovRows.map((r) => [r[0], r[1], r[2], r[6]]), [["Leg 1", "Dani", "5", "3"], ["Leg 2", "Matze", "3", "4"], ["Leg 3", "Dani", "3", "0"]], "overlay table: labels, winner, darts");
 // LEG 3: Matze never threw, so the chip view shows only Dani (no DARTS a:b header) — compare legs 1–2.
-eq(ovRows.slice(0, 2).map((r) => [r[2], r[5]]), chipDarts.out.slice(0, 2), "overlay table darts == LEG 1/2 chips (DARTS a:b)");
+eq(ovRows.slice(0, 2).map((r) => [r[2], r[6]]), chipDarts.out.slice(0, 2), "overlay table darts == LEG 1/2 chips (DARTS a:b)");
 // Ø: L1 Dani (60+40)/2 = 50, Matze one visit of 0 = 0; L3 Matze never threw → "—".
-// Checkout attempts count once per visit started at ≤ 170 (start score 100 → every visit).
-eq(ovRows.map((r) => [r[3], r[4], r[6], r[7]]), [["50", "40 · 1/2", "0", "0/1"], ["0", "0/1", "50", "40 · 1/2"], ["100", "100 · 1/1", "—", "0/0"]], "overlay table Ø + checkout (hand-calculated)");
+// Darts at a double: L1 Dani 40 left → Miss, D20 = 2 darts; L2 Matze 40 left after T20 → Miss, Miss, then D20 = 3;
+// L3 Dani 40 left → 20, then D10 = 2 (every dart at an even rest ≤ 40 counts). Finish chances: every visit (start score 100, then 40).
+eq(ovRows.map((r) => [r[3], r[4], r[5], r[7], r[8], r[9]]), [["50", "40 · 50 % (1/2)", "1/2 (50 %)", "0", "— (0/0)", "0/1 (0 %)"], ["0", "— (0/0)", "0/1 (0 %)", "50", "40 · 33 % (1/3)", "1/2 (50 %)"], ["100", "100 · 50 % (1/2)", "1/1 (100 %)", "—", "— (0/0)", "0/0"]], "overlay table Ø + checkout (hand-calculated)");
 if (SHOTS) await page.locator("#winner-summary").screenshot({ path: `${SHOTS}/overlay-leg-table-${WEBKIT ? "webkit" : "chromium"}.png` });
 
 // The same legs through the stats-tab path (saved docs) give the same rows.

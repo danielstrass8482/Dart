@@ -5,6 +5,7 @@
 import { state } from './state.js';
 import { numToWords } from './audio.js';
 import { getDoubleStatsForCoach } from './x01.js?v=2';
+import { docFinish, sumFinish, quotePct, fmtQuote, fmtChances } from './checkoutStats.js';
 import { t, SUPPORTED_LANGS } from './i18n.js?v=3';
 
 // Client-Anzeige-Limits. Verbindlich durchgesetzt werden sie serverseitig in
@@ -166,8 +167,7 @@ export function matchTotalsForPlayer(legs, i){
     legs:legs.length,
     avg3:turns.length?r1(turns.reduce((a,b)=>a+b,0)/turns.length):0,
     best3:turns.length?Math.max(...turns):0,
-    checkoutAtt:legs.reduce((a,l)=>a+(l.checkoutAttempts?.[i]||0),0),
-    checkoutHit:legs.reduce((a,l)=>a+(l.checkoutHits?.[i]||0),0),
+    finish:sumFinish(legs.map(l=>l.finish?.[i])),
     first9:first.length?r1(first.reduce((a,b)=>a+b,0)/first.length):null
   };
 }
@@ -231,6 +231,21 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
     ""
   ];
 
+  // One definition for every checkout figure below (js/checkoutStats.js).
+  const finishOf=games=>sumFinish(games.map(g=>(g.players||[]).find(p=>p.id===playerId)).filter(p=>p&&p.avg3!==undefined).map(docFinish));
+  if(stats||sessionStats?.players?.some(p=>p.finish)||(allGames&&playerId&&finishOf(allGames).legs)){
+    lines.push(de ? "=== DEFINITIONEN CHECKOUT ===" : "=== CHECKOUT DEFINITIONS ===");
+    lines.push(de
+      ? "Checkout-Quote = erfolgreiche Checkouts ÷ Darts aufs Doppel (PDC-Standard; jeder Dart bei Rest 2–40 gerade oder 50/Bull), Format: x % (Treffer/Darts)."
+      : "Checkout rate = successful checkouts ÷ darts at a double (PDC standard; every dart at a rest of 2–40 even or 50/bull), format: x % (hits/darts).");
+    lines.push(de
+      ? "Finish-Chancen = Aufnahmen, die bei einem Rest mit 3-Dart-Finish begannen, und wie viele davon ausgemacht wurden, Format: ausgemacht/Aufnahmen (x %)."
+      : "Finish chances = visits that started at a rest with a 3-dart finish and how many of them were finished, format: finished/visits (x %).");
+    lines.push(de
+      ? "Das sind zwei verschiedene Werte (Darts bzw. Aufnahmen): nicht verwechseln, nicht vergleichen. \"—\" = keine Daten, nicht 0 %. Gezählt erst ab 23.12.2026."
+      : "These are two different figures (darts vs. visits): do not mix them up or compare them. \"—\" = no data, not 0 %. Counted only since 23 Dec 2026.", "");
+  }
+
   if(stats){
     lines.push(de ? "=== GESAMTSTATISTIKEN ===" : "=== OVERALL STATISTICS ===");
     lines.push(de ? `Spiele gesamt: ${stats.games||0}` : `Total games: ${stats.games||0}`);
@@ -239,7 +254,9 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
       : `Wins: ${stats.wins||0} (${stats.games?Math.round((stats.wins||0)/stats.games*100):0}%)`);
     lines.push(de ? `Ø Aufnahme (gesamt): ${stats.avgPerTurn||0}` : `Avg per turn (overall): ${stats.avgPerTurn||0}`);
     lines.push(`First-9 Ø: ${stats.first9avg||"—"}`);
-    lines.push(de ? `Checkout-Quote: ${stats.checkoutPct||0}%` : `Checkout rate: ${stats.checkoutPct||0}%`);
+    const f=docFinish(stats);
+    lines.push(`${de?"Checkout-Quote":"Checkout rate"}: ${fmtQuote(f)}`);
+    lines.push(`${de?"Finish-Chancen":"Finish chances"}: ${fmtChances(f)}`);
     lines.push(`Highscore: ${stats.highscore||0}`);
     if(stats.cricketGames>0) lines.push(de
       ? `Cricket: ${stats.cricketGames} Spiele, Ø ${stats.cricketAvgMarks||0} Marks/Aufnahme`
@@ -250,18 +267,22 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
     const pGames=allGames.filter(g=>(g.playerIds||[]).includes(playerId));
     if(pGames.length>=6){
       const getAvg=games=>{ const vals=games.flatMap(g=>(g.players||[]).filter(p=>p.id===playerId).map(p=>p.avg3||0)).filter(v=>v>0); return vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length*10)/10:0; };
-      const getCo=games=>{ const att=games.flatMap(g=>(g.players||[]).filter(p=>p.id===playerId)).reduce((s,p)=>s+(p.checkoutAtt||0),0); const hit=games.flatMap(g=>(g.players||[]).filter(p=>p.id===playerId)).reduce((s,p)=>s+(p.checkoutHit||0),0); return att>0?Math.round(hit/att*100):0; };
+      const getCo=games=>quotePct(finishOf(games));
       const last5=pGames.slice(0,5), prev5=pGames.slice(5,10);
       const avgLast=getAvg(last5), avgPrev=getAvg(prev5), coLast=getCo(last5), coPrev=getCo(prev5);
+      const fLast=finishOf(last5), fPrev=finishOf(prev5), coBoth=coLast!=null&&coPrev!=null;
       lines.push("", de ? "=== TREND (letzte 5 vs. vorherige 5 Spiele) ===" : "=== TREND (last 5 vs. previous 5 games) ===");
       lines.push(de
         ? `Ø Aufnahme: ${avgLast} (${avgLast>=avgPrev?"+":""}${Math.round((avgLast-avgPrev)*10)/10} vs. vorher)`
         : `Avg per turn: ${avgLast} (${avgLast>=avgPrev?"+":""}${Math.round((avgLast-avgPrev)*10)/10} vs. previous)`);
       lines.push(de
-        ? `Checkout-Quote: ${coLast}% (${coLast>=coPrev?"+":""}${coLast-coPrev}% vs. vorher)`
-        : `Checkout rate: ${coLast}% (${coLast>=coPrev?"+":""}${coLast-coPrev}% vs. previous)`);
-      if(avgLast>avgPrev&&coLast>coPrev) lines.push(de ? "→ Klare Verbesserung in beiden Bereichen" : "→ Clear improvement in both areas");
-      else if(avgLast<avgPrev||coLast<coPrev) lines.push(de ? "→ Leichter Rückgang — mögliche Ermüdung oder Technikfehler" : "→ Slight decline — possible fatigue or technique issue");
+        ? `Checkout-Quote: ${fmtQuote(fLast)}, vorher ${fmtQuote(fPrev)}`
+        : `Checkout rate: ${fmtQuote(fLast)}, previous ${fmtQuote(fPrev)}`);
+      lines.push(de
+        ? `Finish-Chancen: ${fmtChances(fLast)}, vorher ${fmtChances(fPrev)}`
+        : `Finish chances: ${fmtChances(fLast)}, previous ${fmtChances(fPrev)}`);
+      if(avgLast>avgPrev&&coBoth&&coLast>coPrev) lines.push(de ? "→ Klare Verbesserung in beiden Bereichen" : "→ Clear improvement in both areas");
+      else if(avgLast<avgPrev||(coBoth&&coLast<coPrev)) lines.push(de ? "→ Leichter Rückgang — mögliche Ermüdung oder Technikfehler" : "→ Slight decline — possible fatigue or technique issue");
     }
   }
 
@@ -337,10 +358,10 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
   if(allGames && playerId){
     const pGames=allGames.filter(g=>(g.playerIds||[]).includes(playerId));
     const doubleAgg={};
-    pGames.forEach(g=>{ const p=(g.players||[]).find(x=>x.id===playerId); if(p?.doubleStats) Object.entries(p.doubleStats).forEach(([field,v])=>{ if(!doubleAgg[field]) doubleAgg[field]={att:0,hit:0}; doubleAgg[field].att+=v.att||0; doubleAgg[field].hit+=v.hit||0; }); });
+    pGames.forEach(g=>{ const p=(g.players||[]).find(x=>x.id===playerId); if(docFinish(p)&&p.doubleStats) Object.entries(p.doubleStats).forEach(([field,v])=>{ if(!doubleAgg[field]) doubleAgg[field]={att:0,hit:0}; doubleAgg[field].att+=v.att||0; doubleAgg[field].hit+=v.hit||0; }); });
     const topDoubles=Object.entries(doubleAgg).filter(([_,v])=>v.att>=3).map(([f,v])=>({field:f,att:v.att,hit:v.hit,pct:Math.round(v.hit/v.att*100)})).sort((a,b)=>b.att-a.att).slice(0,3);
     if(topDoubles.length>0){
-      lines.push("", de ? "=== HÄUFIGSTE DOPPELFELDER (alle Spiele) ===" : "=== MOST USED DOUBLES (all games) ===");
+      lines.push("", de ? "=== HÄUFIGSTE DOPPELFELDER (alle Spiele seit 23.12.2026) ===" : "=== MOST USED DOUBLES (all games since 23 Dec 2026) ===");
       topDoubles.forEach(e=>lines.push(de
         ? `${e.field}: ${e.pct}% (${e.hit}/${e.att} Versuche)`
         : `${e.field}: ${e.pct}% (${e.hit}/${e.att} attempts)`));
@@ -377,7 +398,7 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
       if(p.avg3===undefined){ // Cricket / party modes: no X01 figures
         lines.push(`${p.name}${p.avgMarks!=null?`: Ø ${p.avgMarks} Marks/${de?"Aufnahme":"turn"}`:""}${won}`); return;
       }
-      lines.push(`${p.name}: Ø ${p.avg3||0}, Best ${p.best3||0}, Checkout ${p.checkoutHit||0}/${p.checkoutAtt||0}${p.first9?`, First-9: ${p.first9}`:""}${won}`); });
+      lines.push(`${p.name}: Ø ${p.avg3||0}, Best ${p.best3||0}, ${de?"Checkout-Quote":"Checkout rate"} ${fmtQuote(p.finish)}, ${de?"Finish-Chancen":"Finish chances"} ${fmtChances(p.finish)}${p.first9?`, First-9: ${p.first9}`:""}${won}`); });
   }
 
   if(healthData){
@@ -394,18 +415,18 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
       const getPlayerAvg=g=>(g.players||[]).find(p=>p.id===playerId)?.avg3||0;
       const lowSleep=pGames.filter(g=>g.healthData.sleep<6);
       const goodSleep=pGames.filter(g=>g.healthData.sleep>=7);
-      const coOf=games=>{ const att=games.flatMap(g=>(g.players||[]).filter(p=>p.id===playerId)).reduce((s,p)=>s+(p.checkoutAtt||0),0); const hit=games.flatMap(g=>(g.players||[]).filter(p=>p.id===playerId)).reduce((s,p)=>s+(p.checkoutHit||0),0); return att>0?Math.round(hit/att*100):null; };
+      const coOf=games=>quotePct(finishOf(games));
       if(lowSleep.length>=3&&goodSleep.length>=3){
         const avgLow=Math.round(lowSleep.map(getPlayerAvg).reduce((a,b)=>a+b,0)/lowSleep.length*10)/10;
         const avgGood=Math.round(goodSleep.map(getPlayerAvg).reduce((a,b)=>a+b,0)/goodSleep.length*10)/10;
         const coLow=coOf(lowSleep), coGood=coOf(goodSleep);
         lines.push("", de ? "=== KORRELATION SCHLAF / LEISTUNG ===" : "=== SLEEP / PERFORMANCE CORRELATION ===");
         lines.push(de
-          ? `Bei <6h Schlaf (${lowSleep.length} Spiele): Ø Average ${avgLow}${coLow!=null?" | Checkout "+coLow+"%":""}`
-          : `With <6h sleep (${lowSleep.length} games): avg ${avgLow}${coLow!=null?" | checkout "+coLow+"%":""}`);
+          ? `Bei <6h Schlaf (${lowSleep.length} Spiele): Ø Average ${avgLow}${coLow!=null?" | Checkout-Quote "+coLow+" %":""}`
+          : `With <6h sleep (${lowSleep.length} games): avg ${avgLow}${coLow!=null?" | checkout rate "+coLow+" %":""}`);
         lines.push(de
-          ? `Bei ≥7h Schlaf (${goodSleep.length} Spiele): Ø Average ${avgGood}${coGood!=null?" | Checkout "+coGood+"%":""}`
-          : `With ≥7h sleep (${goodSleep.length} games): avg ${avgGood}${coGood!=null?" | checkout "+coGood+"%":""}`);
+          ? `Bei ≥7h Schlaf (${goodSleep.length} Spiele): Ø Average ${avgGood}${coGood!=null?" | Checkout-Quote "+coGood+" %":""}`
+          : `With ≥7h sleep (${goodSleep.length} games): avg ${avgGood}${coGood!=null?" | checkout rate "+coGood+" %":""}`);
       }
     }
   }
