@@ -4,7 +4,7 @@
 
 import { state } from './state.js';
 import { startX01, legDarts, legFinish } from './x01.js?v=2';
-import { startCricket } from './cricket.js';
+import { startCricket, cricketLegThrows } from './cricket.js';
 import { startParty, isPartyMode } from './party.js';
 import { collectHealthData } from './coach.js';
 import { BOT_PERSONALITIES } from './bot.js';
@@ -245,13 +245,14 @@ export async function saveGameToFirebase(winnerIdx){
   // PREVIOUS X01 game's numbers under the party mode's name (or throw if none).
   if(isPartyMode(state.cfg.mode)) return;
   const isX01 = state.cfg.mode!=="Cricket";
+  const toScatter = t=>({x:Math.round(t.svgX),y:Math.round(t.svgY),l:t.label,leg:t.leg||1,v:2});
   const players = state.cfg.players.map((name,i)=>{
     if(isX01){
       const turns = state.x01.turnScores[i];
       const allT  = state.x01.allThrows[i];
       const avg   = turns.length ? Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10 : 0;
       const best  = turns.length ? Math.max(...turns) : 0;
-      const scatter = allT.filter(t=>t.svgX!=null&&t.svgY!=null).map(t=>({x:Math.round(t.svgX),y:Math.round(t.svgY),l:t.label,leg:t.leg||1,v:2}));
+      const scatter = allT.filter(t=>t.svgX!=null&&t.svgY!=null).map(toScatter);
       return {name, id:state.cfg.playerIds?.[i]||null, avg3:avg, best3:best,
         // Legacy (visits started at ≤ 170), kept for older app versions — not displayed.
         checkoutAtt:state.x01.checkoutAttempts[i], checkoutHit:state.x01.checkoutHits[i],
@@ -270,7 +271,9 @@ export async function saveGameToFirebase(winnerIdx){
       const turns=state.cr.turnScores?.[i]||[];
       const avgMarks=turns.length?Math.round(turns.reduce((a,b)=>a+b,0)/turns.length*10)/10:0;
       return {name, id:state.cfg.playerIds?.[i]||null,
-        points:state.cr.points[i], winner:i===winnerIdx, scatter:[],
+        points:state.cr.points[i], winner:i===winnerIdx,
+        // Hit positions like X01 (empty in docs before 2026-12-23).
+        scatter:cricketLegThrows(i).map(toScatter),
         cricketAvgMarks:avgMarks,
         cricketClosed:state.cr.closedOrder?.[i]||[],
         cricketFirstClosed:state.cr.firstClosed?.[i]||null,

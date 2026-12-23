@@ -3,16 +3,17 @@
  */
 
 import { state } from './state.js';
-import { CRICKET_TARGETS, buildBoard, hitFromXY, svgCoords, clearHits, redrawAllHits, disableBoard } from './board.js?v=2';
+import { CRICKET_TARGETS, buildBoard, hitFromXY, svgCoords, clearHits, redrawAllHits, disableBoard, flashSegment } from './board.js?v=2';
 import { t } from './i18n.js?v=3';
 import { escapeHtml } from './util.js';
 
 // The cricket board SVG is initialized in app.js
 export let boardSVGcr;
 
-// Automatic "next player" after the third dart.
+// Automatic "next player" after the third dart — same pause as X01, so its marker,
+// slot and dots can be seen before the board switches to the next player.
 let advanceTimer=null;
-const scheduleAdvance=()=>{ cancelCricketAdvance(); advanceTimer=setTimeout(advanceCricket,350); };
+const scheduleAdvance=()=>{ cancelCricketAdvance(); advanceTimer=setTimeout(advanceCricket,800); };
 
 /** Drops a pending automatic turn change (button pressed first, undo, new game). */
 export function cancelCricketAdvance(){ clearTimeout(advanceTimer); advanceTimer=null; }
@@ -55,28 +56,25 @@ export function startCricket(starter=0){
   disableBoard(boardSVGcr,false);
 }
 
-// Chalkboard marks, drawn (not typed) so they look the same on every device:
-// 1 = "/", 2 = "X", 3 = closed (X inside a circle).
-const MARK_SHAPES = [
-  '',
-  '<path d="M6 19 18 5"/>',
-  '<path d="M6 6 18 18M18 6 6 18"/>',
-  '<circle cx="12" cy="12" r="10.4"/><path d="M7.6 7.6 16.4 16.4M16.4 7.6 7.6 16.4"/>',
-];
-
 /**
- * Returns the chalkboard mark for a hit count.
- * @param {number} m
- * @returns {string} inline SVG, "" for no marks
+ * Marks of one number as 3 dots (electronic dartboard style): every hit turns
+ * one dot green, 3 green dots = closed.
+ * @param {number} m hit count
+ * @param {number} [from] dots from this index on were just hit (short pulse)
+ * @returns {string} inline SVG
  */
-export function markDisplay(m){
+export function markDisplay(m, from=3){
   const n=Math.max(0,Math.min(3,m));
-  if(!n) return "";
-  return `<svg class="cr-mark-icon" viewBox="0 0 24 24" aria-hidden="true">${MARK_SHAPES[n]}</svg>`;
+  const dots=[0,1,2].map(i=>`<circle class="cr-dot${i<n?" on":""}${i<n&&i>=from?" fresh":""}" cx="${12+i*24.5}" cy="12" r="10"/>`).join("");
+  return `<svg class="cr-dots" viewBox="0 0 73 24" aria-hidden="true">${dots}</svg>`;
 }
 
-/** Renders the cricket score table. */
-export function renderCricketTable(){
+/**
+ * Renders the cricket score table.
+ * @param {{pi:number, num:number, from:number, pts:number}|null} [fresh] the dart just thrown
+ *   (player, number, marks before it, points scored): its new dots / points pulse once
+ */
+export function renderCricketTable(fresh=null){
   const table=document.getElementById("cr-table");
   const players=state.cfg.players;
   const cur=state.cr.current;
@@ -92,12 +90,12 @@ export function renderCricketTable(){
     players.forEach((_,pi)=>{
       const m=Math.min(3,state.cr.marks[pi][target]);
       const closed=m>=3;
-      html+=`<td class="${pi===cur?"cr-active":""}"><span class="cricket-mark${closed?" closed":""}" data-marks="${m}">${markDisplay(m)}</span></td>`;
+      html+=`<td class="${pi===cur?"cr-active":""}"><span class="cricket-mark${closed?" closed":""}" data-marks="${m}">${markDisplay(m,fresh&&fresh.pi===pi&&fresh.num===target?fresh.from:3)}</span></td>`;
     });
     html+=`</tr>`;
   });
   html+=`<tr class="cr-points-row"><td class="cr-points-label">PTS</td>`;
-  state.cr.points.forEach((p,i)=>{ html+=`<td class="cricket-points${i===cur?" active cr-active":""}">${p}</td>`; });
+  state.cr.points.forEach((p,i)=>{ html+=`<td class="cricket-points${i===cur?" active cr-active":""}${fresh?.pts&&fresh.pi===i?" fresh":""}">${p}</td>`; });
   html+=`</tr></tbody>`;
   table.innerHTML=html;
 }
@@ -112,24 +110,30 @@ function renderCricketLegend(){
     item("dead",`<span class="cr-num">20</span>`,"cr_mark_dead");
 }
 
-/** Renders full cricket UI. */
-export function renderCricket(){
-  renderCricketTable();
+/** Dart slot: label plus what it did — "+n" points, or "no mark" for a miss, 1–14 and dead numbers. */
+function renderCricketSlot(slot, dart){
+  const none=dart&&!dart.mk&&!dart.pts;
+  slot.textContent=dart?dart.label:"—";
+  slot.className="throw-slot"+(dart?none?" no-mark":" hit":"");
+  if(!dart||!(none||dart.pts)) return;
+  const note=document.createElement("small");
+  note.textContent=none?t('cr_no_mark'):`+${dart.pts}`;
+  slot.append(note);
+}
+
+/** Renders full cricket UI. @param {Object|null} [fresh] see renderCricketTable */
+export function renderCricket(fresh=null){
+  renderCricketTable(fresh);
   renderCricketLegend();
   const legInfo=state.cfg.totalLegs>1?` · Leg ${state.cfg.currentLeg||1}/${state.cfg.totalLegs}`:"";
   document.getElementById("cr-title").textContent=`Cricket${legInfo} · ${t('runde')} ${state.cr.round}`;
-  for(let i=0;i<3;i++){
-    const slot=document.getElementById(`cr-slot-${i}`);
-    const t=state.cr.throws[i];
-    slot.textContent=t?(t.miss?"·":t.label):"—";
-    slot.className="throw-slot"+(t?" hit":"");
-  }
+  for(let i=0;i<3;i++) renderCricketSlot(document.getElementById(`cr-slot-${i}`), state.cr.throws[i]);
   document.getElementById("cr-undo").disabled=!state.cr.history.length;
   const btn=document.getElementById("cr-next");
   // visibility, not display: the panel must not jump when the button appears
-  btn.style.visibility=(state.cr.throws.length>0&&!state.cr.winner)?"":"hidden";
+  btn.style.visibility=(state.cr.throws.length>0&&state.cr.winner==null)?"":"hidden";
   btn.textContent=state.cr.throws.length<3?t('zaehlen_weiter'):t('naechster_spieler');
-  disableBoard(boardSVGcr,!!state.cr.winner);
+  disableBoard(boardSVGcr,state.cr.winner!=null);
 }
 
 /**
@@ -146,75 +150,125 @@ export function getCricketHit(label){
   return null;
 }
 
+/** Undo snapshot, taken before every dart (like x01Snapshot in js/x01.js). */
+function cricketSnapshot(){
+  const c=state.cr;
+  return {
+    marks:c.marks.map(m=>({...m})), points:[...c.points], current:c.current, round:c.round,
+    throws:[...c.throws], historicLens:c.historicThrows.map(a=>a.length),
+    totalMarks:[...c.totalMarks], totalThrows:[...c.totalThrows],
+    firstClosed:[...c.firstClosed], closedOrder:c.closedOrder.map(a=>[...a]),
+    turnScores:c.turnScores.map(a=>[...a]),
+  };
+}
+
 /**
- * Handles a click on the cricket dartboard.
+ * Takes back the last dart. After the automatic change of player this is the
+ * third dart of the previous visit; after the button (visit with fewer darts)
+ * the first undo only takes back the change.
+ */
+export function undoCricket(){
+  const cr=state.cr;
+  if(!cr.history.length) return;
+  cancelCricketAdvance();
+  // Undoing the winning dart: the leg is no longer won (the saved doc stays, as before).
+  if(cr.winner!=null){
+    const h=state.cfg.legStatsHistory, w=cr.winner;
+    if(h?.length&&h[h.length-1].kind==="cricket"&&h[h.length-1].legNumber===(state.cfg.currentLeg||1)) h.pop();
+    if(state.cfg.legWins?.[w]>0) state.cfg.legWins[w]--;
+  }
+  const {historicLens,...last}=cr.history.pop();
+  Object.assign(cr,last,{winner:null});
+  cr.historicThrows=cr.historicThrows.map((a,i)=>a.slice(0,historicLens[i]));
+  document.getElementById("winner-overlay").classList.remove("visible");
+  redrawAllHits(boardSVGcr, cr.historicThrows[cr.current], cr.throws);
+  renderCricket();
+}
+
+/**
+ * All darts of the running leg of player i with their tap position (as X01 scatter).
+ * @param {number} i
+ */
+export function cricketLegThrows(i){
+  const c=state.cr;
+  return [...c.historicThrows[i], ...(c.current===i?c.throws:[])].filter(d=>d.svgX!=null&&d.svgY!=null);
+}
+
+/**
+ * Handles a tap on the cricket dartboard.
  * @param {PointerEvent} e
  */
 export function handleCricketClick(e){
   e.preventDefault();
   if(e.pointerType==="mouse"&&e.button!==0) return;
-  if(state.cr.winner||state.cr.throws.length>=3) return;
   const {x,y}=svgCoords(boardSVGcr,e);
   const hit=hitFromXY(x,y);
-  if(!hit) return;
+  if(hit) processCricketHit(hit,x,y);
+}
 
-  const throwObj={...hit,svgX:x,svgY:y};
-  redrawAllHits(boardSVGcr, state.cr.historicThrows[state.cr.current], state.cr.throws);
+/**
+ * Counts one dart. Same order as X01 (processX01Hit): snapshot, store the dart,
+ * draw all markers of the visit, then score and render.
+ * @param {{score:number, label:string, miss?:boolean}} hit
+ * @param {number} svgX
+ * @param {number} svgY
+ */
+function processCricketHit(hit, svgX, svgY){
+  const cr=state.cr, pi=cr.current;
+  if(cr.winner!=null||cr.throws.length>=3) return;
+  cr.history.push(cricketSnapshot());
+
   const cs=getCricketHit(hit.label);
-  const isCricketTarget=cs&&CRICKET_TARGETS.includes(cs.num);
+  const counts=!hit.miss&&cs&&CRICKET_TARGETS.includes(cs.num);
+  const dart={...hit,svgX,svgY,leg:state.cfg.currentLeg||1};
+  if(!counts) dart.miss=true;
+  cr.throws.push(dart);
+  redrawAllHits(boardSVGcr, cr.historicThrows[pi], cr.throws);
+  flashSegment(boardSVGcr, hit);
 
-  if(hit.miss||!isCricketTarget){
-    state.cr.throws.push({...throwObj,miss:true});
-    renderCricket();
-    if(state.cr.throws.length===3) scheduleAdvance();
-    return;
+  let fresh=null;
+  if(counts){
+    const {num,count}=cs;
+    const curMark=cr.marks[pi][num], newMark=curMark+count;
+    cr.marks[pi][num]=newMark;
+    // Closing marks of this dart — advanceCricket sums them per visit (cricketAvgMarks / MPR).
+    dart.mk=Math.min(count, Math.max(0, 3-curMark));
+    cr.totalMarks[pi]+=dart.mk;
+    cr.totalThrows[pi]++;
+
+    if(curMark<3&&newMark>=3){
+      if(cr.firstClosed[pi]===null) cr.firstClosed[pi]=num;
+      cr.closedOrder[pi].push(num);
+    }
+
+    const overflow=Math.max(0,newMark-3);
+    const closedByOthers=state.cfg.players.every((_,i)=>i===pi||cr.marks[i][num]>=3);
+    dart.pts=overflow>0&&!closedByOthers?overflow*num:0;
+    cr.points[pi]+=dart.pts;
+    fresh={pi,num,from:curMark,pts:dart.pts};
+
+    if(CRICKET_TARGETS.every(n=>cr.marks[pi][n]>=3)&&cr.points[pi]>=Math.max(...cr.points)){
+      cr.winner=pi;
+      handleCricketLegWin(pi);
+    }
   }
 
-  const {num,count}=cs;
-  const curMark=state.cr.marks[state.cr.current][num];
-  const newMark=curMark+count;
-  state.cr.marks[state.cr.current][num]=newMark;
-
-  const actualMarks=Math.min(count, Math.max(0, 3-curMark));
-  state.cr.totalMarks[state.cr.current]+=actualMarks;
-  state.cr.totalThrows[state.cr.current]++;
-
-  if(curMark<3&&newMark>=3){
-    if(state.cr.firstClosed[state.cr.current]===null) state.cr.firstClosed[state.cr.current]=num;
-    state.cr.closedOrder[state.cr.current].push(num);
-  }
-
-  const overflow=Math.max(0,newMark-3);
-  if(overflow>0){
-    const allClosed=state.cfg.players.every((_,pi)=>pi===state.cr.current||state.cr.marks[pi][num]>=3);
-    if(!allClosed) state.cr.points[state.cr.current]+=overflow*num;
-  }
-
-  // Closing marks of this dart, counted when it lands (same as totalMarks) —
-  // advanceCricket sums them per visit (cricketAvgMarks / MPR).
-  state.cr.throws.push({...throwObj,mk:actualMarks});
-  const allClosed=CRICKET_TARGETS.every(t=>state.cr.marks[state.cr.current][t]>=3);
-  const maxPts=Math.max(...state.cr.points);
-  if(allClosed&&state.cr.points[state.cr.current]>=maxPts){
-    state.cr.winner=state.cr.current;
-    handleCricketLegWin(state.cr.current);
-  }
-
-  renderCricket();
-  if(!state.cr.winner&&state.cr.throws.length===3) scheduleAdvance();
+  renderCricket(fresh);
+  if(cr.winner==null&&cr.throws.length===3) scheduleAdvance();
 }
 
 /** Advances to the next cricket player. */
 export function advanceCricket(){
   cancelCricketAdvance();
   const pi=state.cr.current;
+  // Visit ended early with the button: undo brings its darts back first.
+  if(state.cr.throws.length<3) state.cr.history.push(cricketSnapshot());
   // Until 2026-12-21 this was recomputed from the marks after the whole visit,
   // which undercounted a number hit twice in one visit (T20 T20 from 0 → 0
   // instead of 3). Now the marks counted per dart (mk) are summed.
   const turnMarks=state.cr.throws.reduce((s,t)=>s+(t.mk||0),0);
   state.cr.turnScores[pi].push(turnMarks);
   state.cr.totalThrows[pi]+=state.cr.throws.filter(t=>!t.miss).length;
-  state.cr.history.push({marks:state.cr.marks.map(m=>({...m})),points:[...state.cr.points],current:pi,round:state.cr.round,throwCount:state.cr.throws.length,historicLens:state.cr.historicThrows.map(a=>a.length)});
   state.cr.historicThrows[pi].push(...state.cr.throws.filter(t=>t.svgX!=null));
   state.cr.throws=[];
   const next=(pi+1)%state.cfg.players.length;

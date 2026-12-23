@@ -290,6 +290,7 @@ export function buildCoachPrompt(stats, sessionStats, allGames, playerId, health
     const pGames=allGames.filter(g=>(g.playerIds||[]).includes(playerId));
     const last5=pGames.slice(0,5);
     const scatter=last5
+      .filter(g=>g.mode!=="Cricket") // aims at 15–20 in turn: no drift around one target
       .flatMap(g=>(g.players||[]).filter(p=>p.id===playerId).flatMap(p=>p.scatter||[]))
       .filter(p=>p.x!=null&&p.y!=null&&!isNaN(p.x)&&!isNaN(p.y));
     if(scatter.length>=5){
@@ -596,6 +597,7 @@ export function computeScatterDrift(allGames, playerId){
   };
   const pGames=allGames.filter(g=>(g.playerIds||[]).includes(playerId));
   const scatter=pGames.slice(0,5)
+    .filter(g=>g.mode!=="Cricket") // see above: drift needs one target
     .flatMap(g=>(g.players||[]).filter(p=>p.id===playerId).flatMap(p=>p.scatter||[]))
     .filter(p=>p.x!=null&&p.y!=null&&!isNaN(p.x)&&!isNaN(p.y));
   if(scatter.length<5) return null;

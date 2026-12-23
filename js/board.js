@@ -313,8 +313,11 @@ export function flashSegment(svgEl, hit, durationMs=600){
     flashEl.setAttribute("fill","rgba(255,255,100,0.6)");
   }
   flashEl.setAttribute("opacity","0");
-  flashEl.innerHTML=`<animate attributeName="opacity" values="0;0.8;0.8;0" dur="${durationMs}ms" repeatCount="1" fill="freeze"/>`;
-  g.appendChild(flashEl);
+  flashEl.innerHTML=`<animate attributeName="opacity" values="0;0.8;0.8;0" dur="${durationMs}ms" begin="indefinite" repeatCount="1" fill="freeze"/>`;
+  // Below the hit markers. An SVG animation starts at page load, not when it is
+  // inserted, so without beginElement() it would already be over (invisible).
+  g.insertBefore(flashEl, g.firstChild);
+  flashEl.firstElementChild.beginElement();
   setTimeout(()=>flashEl.remove(), durationMs+50);
 }
 

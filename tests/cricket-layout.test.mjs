@@ -1,6 +1,6 @@
 /**
  * cricket-layout.test.mjs — Cricket screen: large board left / panel right in
- * landscape, chalkboard marks ("/", "X", circled X), dead numbers, portrait.
+ * landscape, marks as 3 dots turning green, dead numbers, portrait.
  *
  * Real app, real board clicks, 2 and 4 players. Strictly offline (Firebase SDK
  * stubbed, everything else external blocked).
@@ -84,21 +84,20 @@ const table = () => page.evaluate(() => {
       dead: tr.classList.contains("cr-dead"),
       struck: getComputedStyle(tr.querySelector(".cr-num")).textDecorationLine.includes("line-through"),
       marks: [...tr.querySelectorAll(".cricket-mark")].map((m) => Number(m.dataset.marks)),
-      shapes: [...tr.querySelectorAll(".cricket-mark")].map((m) => {
-        const svg = m.querySelector("svg");
-        if (!svg) return "";
-        return `${svg.querySelectorAll("circle").length ? "circle+" : ""}${svg.querySelector("path").getAttribute("d").split("M").length - 1}`;
-      }),
+      // "●●○" = 2 of 3 dots filled
+      shapes: [...tr.querySelectorAll(".cricket-mark")].map((m) => [...m.querySelectorAll("circle")].map((c) => (c.classList.contains("on") ? "●" : "○")).join("")),
+      fills: [...tr.querySelectorAll(".cr-dot.on:not(.fresh)")].map((c) => getComputedStyle(c).fill),
     };
   }
   return { rows, points: [...document.querySelectorAll("#cr-table .cricket-points")].map((e) => Number(e.textContent)) };
 });
-const SHAPE = ["", "1", "2", "circle+2"]; // "/", "X", circled X
+const SHAPE = ["○○○", "●○○", "●●○", "●●●"];
+const GREEN = "rgb(46, 201, 113)";
 
 const layout = () => page.evaluate(() => {
   const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
   const wrap = document.querySelector("#cricket .cricket-board");
-  const marks = [...document.querySelectorAll("#cr-table .cr-mark-icon")].map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height));
+  const marks = [...document.querySelectorAll("#cr-table .cr-dot:not(.fresh)")].map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height));
   return {
     vw: innerWidth, vh: innerHeight,
     board: box("#board-svg-cricket"), wrap: box("#cricket .board-wrap"), table: box("#cricket .cricket-board"),
@@ -116,15 +115,16 @@ const overlap = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.mi
 async function checkLandscape(tag, { scrollAllowed = false, minMark = 28 } = {}) {
   const l = await layout();
   check(l.panelShown && l.table.l >= l.wrap.r - 0.5 && l.panel.l >= l.wrap.r - 0.5, `${tag}: table and controls in a panel right of the board`);
+  check(await page.evaluate(() => [...document.querySelectorAll("#cr-table tr[data-target]")].every((tr) => tr.querySelector(".cr-num").getBoundingClientRect().right <= tr.querySelector(".cr-dots").getBoundingClientRect().left)), `${tag}: number does not cover the dots`);
   check(!overlap(l.board, l.table) && !overlap(l.board, l.panel) && !overlap(l.table, l.panel), `${tag}: board, table, controls do not overlap`);
   const size = Math.min(l.board.w, l.board.h);
   check(size >= 0.55 * l.vw, `${tag}: board ${Math.round(size)} px = ${Math.round((100 * size) / l.vw)} % of width (≥ 55)`);
   check([l.board, l.slots, l.next].every((b) => inside(b, l)), `${tag}: board, dart slots and button fully on screen`);
   check(l.pageScrollX <= 0 && l.tableScrollX <= 0, `${tag}: no horizontal scroll`);
   if (!scrollAllowed) check(l.tableScrollY <= 0, `${tag}: score table fits without scrolling (${l.tableScrollY})`);
-  check(l.minMark >= minMark, `${tag}: smallest mark ${l.minMark.toFixed(1)} px (≥ ${minMark})`);
+  check(l.minMark >= minMark, `${tag}: smallest dot ${l.minMark.toFixed(1)} px (≥ ${minMark})`);
 }
-const shot = async (name) => { if (SHOTS && !WEBKIT) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+const shot = async (name) => { if (!SHOTS || WEBKIT) return; await page.waitForTimeout(750); /* pulse over */ await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 
 async function checkMarks(tag, expected, points) {
   const t = await table();
@@ -133,6 +133,7 @@ async function checkMarks(tag, expected, points) {
     const dead = marks.every((m) => m === 3);
     check(row.marks.join() === marks.join() && row.shapes.join() === marks.map((m) => SHAPE[m]).join(),
       `${tag}: ${target} marks ${row.marks.join()} shapes [${row.shapes}]`);
+    check(row.fills.every((f) => (f === GREEN) === !dead), `${tag}: ${target} dots ${dead ? "grey" : "green"}`);
     check(row.dead === dead && row.struck === dead, `${tag}: ${target} ${dead ? "dead (struck through)" : "alive"}`);
   }
   check(t.points.join() === points.join(), `${tag}: points ${t.points.join()}`);
@@ -147,11 +148,11 @@ const boardBefore = l.board, tableBefore = l.table;
 await click("T20");                                   // Anna: 20 closed
 l = await layout();
 check(l.nextVisible && l.board.w === boardBefore.w && l.table.h === tableBefore.h, `button appears without moving board or table (${l.nextVisible} ${boardBefore.w}→${l.board.w} ${tableBefore.h}→${l.table.h})`);
-await click("19"); await click("D18");                // 19 "/", 18 "X"
+await click("19"); await click("D18");                // 19 one dot, 18 two dots
 await nextPlayer(0);
-await turn("T20", "17", "Miss");                      // Ben: 20 closed → dead, 17 "/"
-await turn("T19", "D16", "S25");                      // Anna: 19 closed (+19 points), 16 "X", Bull "/"
-await turn("18");                                     // Ben via button: 18 "/"
+await turn("T20", "17", "Miss");                      // Ben: 20 closed → dead, 17 one dot
+await turn("T19", "D16", "S25");                      // Anna: 19 closed (+19 points), 16 two, Bull one
+await turn("18");                                     // Ben via button: 18 one dot
 await checkMarks("2p", { 20: [3, 3], 19: [3, 0], 18: [2, 1], 17: [0, 1], 16: [2, 0], 15: [0, 0], 25: [1, 0] }, [19, 0]);
 await click("T20");                                   // dead number: no points
 await click("Bull");                                  // Anna Bull 1 + 2 = closed
@@ -179,10 +180,10 @@ await turn("T20", "15", "Bull");
 await turn("T19", "T18", "Miss");
 await checkMarks("4p", { 20: [3, 3, 3, 3], 19: [3, 0, 2, 0], 18: [3, 0, 0, 0], 17: [0, 3, 0, 0], 16: [0, 2, 0, 0], 15: [0, 0, 0, 1], 25: [0, 0, 1, 2] }, [55, 0, 0, 0]);
 await click("T17");
-await checkLandscape("1280×800, 4 players");
+await checkLandscape("1280×800, 4 players", { minMark: 18 });
 await shot("landscape-4p-1280x800");
 await page.setViewportSize({ width: 1194, height: 834 });
-await checkLandscape("1194×834, 4 players");
+await checkLandscape("1194×834, 4 players", { minMark: 18 });
 await shot("landscape-4p-1194x834");
 
 // Undo takes back the running turn (T17 by player 2 = 51 points).
@@ -193,7 +194,7 @@ check((await table()).points.join() === "55,0,0,0", "undo removes it from the ta
 // ── 8 players and a phone held sideways: only the panel may scroll ──
 await start(["A1", "B2", "C3", "D4", "E5", "F6", "G7", "H8"]);
 await click("T20");
-await checkLandscape("1194×834, 8 players", { scrollAllowed: true, minMark: 24 });
+await checkLandscape("1194×834, 8 players", { scrollAllowed: true, minMark: 8 });
 await page.setViewportSize({ width: 844, height: 390 });
 await start(["Anna", "Ben"]);
 await click("T20");

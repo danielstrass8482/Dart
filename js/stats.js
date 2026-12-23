@@ -417,7 +417,7 @@ export async function loadAndRenderStats(){
     const best=x01Data.reduce((m,p)=>Math.max(m,p.best3||0),0);
     const f9vals=x01Data.map(p=>p.first9||null).filter(v=>v!==null);
     const f9avg=f9vals.length?Math.round(f9vals.reduce((a,b)=>a+b,0)/f9vals.length*10)/10:null;
-    const allScatter=pData.flatMap(p=>p.scatter||[]);
+    const allScatter=x01Data.flatMap(p=>p.scatter||[]);
 
     const crAvgs=crData.map(p=>p.cricketAvgMarks||0).filter(v=>v>0);
     const crAvg=crAvgs.length?Math.round(crAvgs.reduce((a,b)=>a+b,0)/crAvgs.length*10)/10:0;

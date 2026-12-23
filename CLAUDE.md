@@ -222,14 +222,15 @@ service cloud.firestore {
 
 ## Undo-Button unten (seit 2026-12-23)
 - `.btn-undo` (≥ 56 px, `disabled` ohne Undo-Historie) steht links neben den 3 Dart-Slots, nicht mehr im Header: X01 quer `#x01-undo` (`.lp-slots`), X01 hoch `#bottom-undo` (Bottom-Bar; ein Handler `undoX01`), Cricket `#cr-undo` + Party `#party-undo` (`.undo-row`). Party quer: Würfe + Undo unten im Panel, „Weiter“ darüber. Handy quer < 768 px: Cricket/Party mit Board links, Panel rechts
-- Cricket: Undo ist in der allerersten Aufnahme deaktiviert (Historie entsteht erst beim Spielerwechsel, unverändert)
 - Test: `npm test -- --only=undo-button` (`SHOTS=<dir>`)
 
 ## Cricket-Screen (Layout seit 2026-12-21) — `js/cricket.js`, `css/game.css`
 - Querformat (≥ 768 px): wie X01 — Board links, rechts Tabelle, 3 Darts, Weiter-Button, Legende (Grid auf `#cricket`, `.game-body` = `display:contents`); Hochformat unverändert (Tabelle über dem Board)
-- Marks als SVG: `/`, `X`, X im Kreis (= zu); von allen geschlossene Zahl = Zeile grau + durchgestrichen (`tr.cr-dead`)
-- Bekannt (offen): Cricket-Undo stellt den Stand NACH der vorigen Aufnahme her (Snapshot wird erst in `advanceCricket` gezogen) — Spieler ist wieder dran, seine Marks/Punkte bleiben
-- Test: `npm test -- --only=cricket-layout` (`SHOTS=<dir>` für Screenshots)
+- **Marks = 3 Punkte pro Zahl und Spieler (seit 2026-12-23, ersetzt `/ X ⊗`):** jeder Treffer färbt einen grün (`markDisplay()`, `.cr-dot.on`), 3 = zu; neue Punkte/Punktzahl pulsieren einmal (`.fresh`, 0,6 s); von allen geschlossene Zahl = Zeile grau + durchgestrichen (`tr.cr-dead`)
+- **Eingabe wie X01 (seit 2026-12-23):** `processCricketHit()` speichert den Dart, DANN `redrawAllHits` (vorher umgekehrt → der letzte Dart hatte nie einen Marker), Segment-Blitz (`flashSegment`, braucht `beginElement()`), Wurf-Slot mit Label + „+n“ bzw. „zählt nicht“ (Miss, 1–14, tote Zahl); Spielerwechsel nach 800 ms wie X01
+- **Undo pro Dart** (`undoCricket()`, Snapshot vor jedem Dart): nach dem automatischen Wechsel nimmt ein Undo den 3. Dart zurück; nach „Zählen & weiter“ holt das erste Undo nur die Aufnahme zurück. Nie über die Leg-Grenze
+- Trefferpositionen: `players[].scatter` der Cricket-Docs (gleiches Format wie X01, vorher immer `[]`). Coach-Drift und X01-Trefferbild ignorieren Cricket (kein festes Ziel)
+- Tests: `npm test -- --only=cricket-input` (alle Segmente Maus + Touch, Marker, Undo, Speichern) · `--only=cricket-layout` (`SHOTS=<dir>` für Screenshots)
 
 ## Turniere (`js/tournament.js`, Fix 2026-12-22)
 - Ein Turnier-Match wird erst beim Match-Sieg abgeschlossen (`saveGameToFirebase` ruft `updateTournamentMatch` nur, wenn `legWins ≥ legsToWin`); Zwischenstände werden nicht ins Turnier geschrieben (die Ansicht zeigt nur fertige Ergebnisse). Keine Sets; Cricket-Turnier-Matches = 1 Leg

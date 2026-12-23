@@ -167,8 +167,9 @@ for (const [vp, width, height] of VIEWPORTS) {
   await checkLayout(`${cr} 2nd player`, "cricket", { enabled: true });
   if (vp === "1280x800") await shot("cricket-landscape-1280x800");
   await tapUndo("cricket");
-  // Cricket Undo (unchanged logic): drops the running darts, back to the previous player.
-  check((await throwsOf("cricket")) === 0 && (await page.evaluate(() => window.__state.cr.current)) === 0, `${cr}: Undo takes back the dart`);
+  check((await throwsOf("cricket")) === 0 && (await page.evaluate(() => window.__state.cr.current)) === 1, `${cr}: Undo takes back the dart`);
+  await tapUndo("cricket");
+  check((await throwsOf("cricket")) === 2 && (await page.evaluate(() => window.__state.cr.current)) === 0, `${cr}: next Undo takes back dart 3 of the previous player`);
 
   for (const mode of ["AtC", "Killer", "Bob27"]) {
     const tag = `${vp} ${mode}`;
