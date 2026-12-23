@@ -124,6 +124,7 @@ export function renderCricket(){
     slot.textContent=t?(t.miss?"·":t.label):"—";
     slot.className="throw-slot"+(t?" hit":"");
   }
+  document.getElementById("cr-undo").disabled=!state.cr.history.length;
   const btn=document.getElementById("cr-next");
   // visibility, not display: the panel must not jump when the button appears
   btn.style.visibility=(state.cr.throws.length>0&&!state.cr.winner)?"":"hidden";

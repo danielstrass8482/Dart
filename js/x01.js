@@ -251,6 +251,11 @@ export function renderX01(){
     });
   }
 
+  for(const id of ["x01-undo","bottom-undo"]){
+    const u=document.getElementById(id);
+    if(u) u.disabled=!state.x01.history.length;
+  }
+
   // ── Checkout highlight + title ────────────────────────────────
   const titleEl=document.getElementById("x01-title");
   if(titleEl){

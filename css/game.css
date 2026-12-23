@@ -1,10 +1,27 @@
 /* ── Game header ── */
-.game-header { display: flex; align-items: center; justify-content: space-between;
+.game-header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   padding: 5px 12px; background: #08080A; border-bottom: 1px solid var(--dart-border); flex-shrink: 0; }
 .game-title { font-size: 14px; font-weight: 700; letter-spacing: .2em; color: #9A9AA2; }
 .btn-nav { background: #16161A; border: 1px solid #26262C; color: #A6A6AE; padding: 9px 14px;
   border-radius: 10px; font-size: 12px; font-weight: 700; letter-spacing: .06em; cursor: pointer;
   font-family: 'Manrope', sans-serif; }
+.game-header .btn-nav { justify-self: start; }
+
+/* ── Undo: in the bottom control area, next to the current darts (not in the header) ── */
+.btn-undo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex-shrink: 0;
+  min-height: 56px; min-width: 64px; padding: 4px 8px; border-radius: 12px; border: 1px solid rgba(212,175,55,.5);
+  background: #16161A; color: var(--dart-gold); font: 800 12px 'Manrope', sans-serif; letter-spacing: .06em; cursor: pointer;
+  touch-action: manipulation; user-select: none; }
+.btn-undo:active:not(:disabled) { background: rgba(212,175,55,.2); }
+.btn-undo:disabled { opacity: .35; cursor: default; }
+/* extra space towards the dart slots (and, below, the buttons that can end a turn) */
+.lp-slots .btn-undo, .bottom-bar .btn-undo, .undo-row .btn-undo { margin-right: 6px; }
+#lp-bouncer { margin-top: 6px; }
+#bottom-bouncer { min-height: 56px; min-width: 52px; margin-left: 6px; }
+.lp-slot, .bottom-slot { min-width: 0; }
+.undo-row { display: flex; align-items: stretch; gap: 4px; }
+.undo-row .throw-slots { flex: 1; min-width: 0; }
+.undo-row .throw-slot { display: flex; align-items: center; justify-content: center; min-width: 0; }
 
 /* ── PORTRAIT: Scoreboard rows above/below board ── */
 .game-body { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; background: #08080A; align-items: stretch; }
@@ -196,12 +213,29 @@
   #cricket .throw-slots { display: flex; gap: 4px; }
   #cricket .throw-slot { flex: 1; border-radius: 12px; padding: 10px 0; text-align: center; font-family: 'Manrope', sans-serif; font-size: 19px; font-weight: 800; border: 1px solid rgba(212,175,55,.15); color: #3a3a40; }
   #cricket .throw-slot.hit { background: rgba(212,175,55,.14); color: #F4D77E; }
-  #cricket .btn-next { width: 100%; flex-shrink: 0; cursor: pointer; transition: none; }
+  #cricket .btn-next { width: 100%; flex-shrink: 0; cursor: pointer; transition: none; margin-top: 8px; }
   #cricket .cricket-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; line-height: 1.4; }
   #cricket .cr-legend-item { display: inline-flex; align-items: center; gap: 4px; }
   #cricket .cricket-legend .cr-mark-icon { width: 14px; height: 14px; color: var(--dart-danger); }
   #cricket .cricket-legend .closed .cr-mark-icon { color: var(--dart-success); }
   #cricket .cricket-legend .dead .cr-num { text-decoration: line-through; color: var(--dart-text-muted); font-family: 'Bebas Neue', sans-serif; font-size: 14px; }
+}
+/* Portrait / narrow: no side panel, only the darts row with Undo below the board */
+@media not all and (min-width: 768px) and (orientation: landscape) {
+  #cricket .side-panel { display: block; flex-shrink: 0; padding: 6px 8px; }
+  #cricket .side-panel > :not(:first-child), #cricket .side-panel .panel-label { display: none; }
+  #cricket .throw-slots { display: flex; gap: 4px; }
+  #cricket .throw-slot { flex: 1; border-radius: 12px; }
+}
+/* phone narrower than the tablet layout, held sideways: board left, table + darts row right —
+   stacked, the darts row would squeeze the board away */
+@media (max-width: 767px) and (orientation: landscape) {
+  #cricket.active { display: grid; grid-template-columns: minmax(0, 1fr) 260px; grid-template-rows: auto minmax(0, 1fr) auto; }
+  #cricket .game-header { grid-column: 1 / -1; }
+  #cricket .game-body { display: contents; }
+  #cricket .board-wrap { grid-column: 1; grid-row: 2 / 4; }
+  #cricket .cricket-board { grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto; }
+  #cricket .side-panel { grid-column: 2; grid-row: 3; }
 }
 /* phone held sideways: the table needs the height */
 @media (min-width: 768px) and (orientation: landscape) and (max-height: 600px) {
@@ -219,10 +253,23 @@
 #party .throw-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 #party .throw-slot { border-radius: 10px; padding: 10px 0; text-align: center; }
 #party .btn-next { width: 100%; flex-shrink: 0; cursor: pointer; }
-@media not all and (min-width: 768px) and (orientation: landscape) {
+/* landscape: darts + Undo at the bottom of the panel; "next" sits above, so the Undo row never moves */
+@media (orientation: landscape) {
+  #party #party-scoreboard { order: 1; min-height: 0; }
+  #party #party-next { order: 2; }
+  #party .panel-box:has(.undo-row) { order: 3; margin-top: auto; flex-shrink: 0; }
+}
+@media (orientation: portrait) {
   #party .game-body { overflow-y: auto; }
   #party .board-wrap { flex: 0 0 auto; height: min(62vh, 100vw); }
   #party .side-panel { flex: 0 0 auto; overflow: visible; }
+}
+
+/* narrow phone held sideways: board left, panel right (stacked, the darts row would end up off screen) */
+@media (max-width: 767px) and (orientation: landscape) {
+  #party .game-body { display: grid; grid-template-columns: minmax(0, 1fr) 270px; grid-template-rows: minmax(0, 1fr); }
+  #party .side-panel { gap: 6px; padding: 6px 8px; }
+  #party .panel-label { display: none; }
 }
 
 /* Throwing-order badge P1…P8 (js/util.js playerBadge) — the voice says "Player N", never the name */

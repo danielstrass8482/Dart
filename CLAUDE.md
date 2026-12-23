@@ -218,6 +218,11 @@ service cloud.firestore {
 - Tests flach/Objektiv: `npm test -- --only=camera-flat` (11 Aufbauten × 12 Darts, Tabelle in der Ausgabe), `--only=camera-lens`
 - Tests: `npm test -- --only=camera-vision` (synthetische Bilder `tests/fixtures/camSynth.js`: Erkennung 4 Aufbauten × 10 Felder, Draht-/Verdeckungsfälle, Takeout, Person/Licht, Drift, Aufbau-Prüfung, Genauigkeits-Aggregation) · `npm test -- --only=camera-flow` (Tablet mit simulierter Sitzung: Vorschlag → OK, Korrektur, Hand, Undo, ✕, Pause, Statistik, Trennen, Konto löschen; echtes `camera.html` mit synthetischem Kamerastrom: kalibrieren per Tipp, prüfen, Dart → Tablet; in WebKit ersetzt der Test die Frames des `<video>`, weil Playwright-WebKit keinen Canvas-Stream abspielt)
 
+## Undo-Button unten (seit 2026-12-23)
+- `.btn-undo` (≥ 56 px, `disabled` ohne Undo-Historie) steht links neben den 3 Dart-Slots, nicht mehr im Header: X01 quer `#x01-undo` (`.lp-slots`), X01 hoch `#bottom-undo` (Bottom-Bar; ein Handler `undoX01`), Cricket `#cr-undo` + Party `#party-undo` (`.undo-row`). Party quer: Würfe + Undo unten im Panel, „Weiter“ darüber. Handy quer < 768 px: Cricket/Party mit Board links, Panel rechts
+- Cricket: Undo ist in der allerersten Aufnahme deaktiviert (Historie entsteht erst beim Spielerwechsel, unverändert)
+- Test: `npm test -- --only=undo-button` (`SHOTS=<dir>`)
+
 ## Cricket-Screen (Layout seit 2026-12-21) — `js/cricket.js`, `css/game.css`
 - Querformat (≥ 768 px): wie X01 — Board links, rechts Tabelle, 3 Darts, Weiter-Button, Legende (Grid auf `#cricket`, `.game-body` = `display:contents`); Hochformat unverändert (Tabelle über dem Board)
 - Marks als SVG: `/`, `X`, X im Kreis (= zu); von allen geschlossene Zahl = Zeile grau + durchgestrichen (`tr.cr-dead`)

@@ -249,6 +249,7 @@ export function renderParty(){
   const modeNames={AtC:"Around the Clock",Shanghai:"Shanghai",Highscore:"Highscore",Killer:"Killer",Elimination:"Elimination",Bob27:"Bob's 27",CheckoutTraining:"Checkout-Training"};
   document.getElementById("party-title").textContent=modeNames[state.pg.mode]||state.pg.mode;
 
+  document.getElementById("party-undo").disabled=!state.pg.history.length;
   const btn=document.getElementById("party-next");
   btn.style.display=(state.pg.throws.length>0&&state.pg.winner==null&&!state.pg.pendingAdvance)?"":"none";
   btn.textContent=state.pg.throws.length<3?t('zaehlen_weiter'):t('naechster_spieler');

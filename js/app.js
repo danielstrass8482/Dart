@@ -294,7 +294,8 @@ window.Capacitor?.Plugins?.App?.addListener("backButton", ({canGoBack})=>{
 
 // ── X01 navigation buttons ────────────────────────────────────────
 document.getElementById("x01-back").addEventListener("click", guardedShowSetup);
-document.getElementById("x01-undo").addEventListener("click",()=>{
+// Two Undo buttons, like the bouncer: landscape panel and portrait bottom bar.
+const undoX01=()=>{
   if(state.x01.history.length===0) return;
   clearAudioQueue();
   const camBefore=[...state.x01.throws];
@@ -315,7 +316,9 @@ document.getElementById("x01-undo").addEventListener("click",()=>{
   renderX01();
   afterUndoAnnouncements();
   cameraAfterUndo(camBefore);
-});
+};
+document.getElementById("x01-undo").addEventListener("click", undoX01);
+document.getElementById("bottom-undo").addEventListener("click", undoX01);
 document.getElementById("lp-bouncer").addEventListener("click", handleBouncer);
 document.getElementById("bottom-bouncer").addEventListener("click", handleBouncer);
 

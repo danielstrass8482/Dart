@@ -784,7 +784,6 @@ window.splashPromise = new Promise(function(resolve) {
   <div class="game-header">
     <button class="btn-nav" id="x01-back"><i data-lucide="chevron-left" style="width:18px;height:18px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="zurueck">Zurück</span></button>
     <div class="game-title" id="x01-title">501</div>
-    <button class="btn-nav" id="x01-undo"><i data-lucide="rotate-ccw" style="width:18px;height:18px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="undo">Undo</span></button>
   </div>
   <div id="target-feedback-toast" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.85);color:var(--dart-text);padding:8px 16px;border-radius:8px;font-size:14px;z-index:500;pointer-events:none;white-space:nowrap"></div>
 
@@ -825,6 +824,7 @@ window.splashPromise = new Promise(function(resolve) {
       <!-- Aktuelle Würfe + Controls -->
       <div class="lp-controls">
         <div class="lp-slots">
+          <button class="btn-undo" id="x01-undo" type="button" disabled><i data-lucide="rotate-ccw" style="width:20px;height:20px;stroke-width:2.2"></i><span data-i18n="undo">Undo</span></button>
           <div class="lp-slot" id="lp-slot-0">—</div>
           <div class="lp-slot" id="lp-slot-1">—</div>
           <div class="lp-slot" id="lp-slot-2">—</div>
@@ -837,6 +837,7 @@ window.splashPromise = new Promise(function(resolve) {
 
   <!-- Bottom bar (portrait) -->
   <div class="bottom-bar" id="bottom-bar">
+    <button class="btn-undo" id="bottom-undo" type="button" disabled><i data-lucide="rotate-ccw" style="width:20px;height:20px;stroke-width:2.2"></i><span data-i18n="undo">Undo</span></button>
     <div class="bottom-throws">
       <div class="bottom-slot" id="bs-0">—</div>
       <div class="bottom-slot" id="bs-1">—</div>
@@ -851,7 +852,6 @@ window.splashPromise = new Promise(function(resolve) {
   <div class="game-header">
     <button class="btn-nav" id="cr-back"><i data-lucide="chevron-left" style="width:18px;height:18px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="zurueck">Zurück</span></button>
     <div class="game-title" id="cr-title">Cricket</div>
-    <button class="btn-nav" id="cr-undo"><i data-lucide="rotate-ccw" style="width:18px;height:18px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="undo">Undo</span></button>
   </div>
 
   <div class="cricket-board">
@@ -865,10 +865,13 @@ window.splashPromise = new Promise(function(resolve) {
     <div class="side-panel">
       <div class="panel-box">
         <div class="panel-label" data-i18n="wuerfe">WÜRFE</div>
-        <div class="throw-slots" id="cr-slots">
-          <div class="throw-slot" id="cr-slot-0">—</div>
-          <div class="throw-slot" id="cr-slot-1">—</div>
-          <div class="throw-slot" id="cr-slot-2">—</div>
+        <div class="undo-row">
+          <button class="btn-undo" id="cr-undo" type="button" disabled><i data-lucide="rotate-ccw" style="width:20px;height:20px;stroke-width:2.2"></i><span data-i18n="undo">Undo</span></button>
+          <div class="throw-slots" id="cr-slots">
+            <div class="throw-slot" id="cr-slot-0">—</div>
+            <div class="throw-slot" id="cr-slot-1">—</div>
+            <div class="throw-slot" id="cr-slot-2">—</div>
+          </div>
         </div>
       </div>
       <button class="btn-next ok" id="cr-next" style="visibility:hidden" data-i18n="naechster_spieler">NÄCHSTER SPIELER</button>
@@ -885,7 +888,6 @@ window.splashPromise = new Promise(function(resolve) {
   <div class="game-header">
     <button class="btn-nav" id="party-back"><i data-lucide="chevron-left" style="width:18px;height:18px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="zurueck">Zurück</span></button>
     <div class="game-title" id="party-title">Around the Clock</div>
-    <button class="btn-nav" id="party-undo"><i data-lucide="rotate-ccw" style="width:18px;height:18px;stroke-width:2;vertical-align:middle"></i> <span data-i18n="undo">Undo</span></button>
   </div>
 
   <div class="player-tabs" id="party-tabs"></div>
@@ -900,10 +902,13 @@ window.splashPromise = new Promise(function(resolve) {
     <div class="side-panel">
       <div class="panel-box">
         <div class="panel-label" data-i18n="wuerfe">WÜRFE</div>
-        <div class="throw-slots" id="party-slots">
-          <div class="throw-slot" id="pslot-0">—</div>
-          <div class="throw-slot" id="pslot-1">—</div>
-          <div class="throw-slot" id="pslot-2">—</div>
+        <div class="undo-row">
+          <button class="btn-undo" id="party-undo" type="button" disabled><i data-lucide="rotate-ccw" style="width:20px;height:20px;stroke-width:2.2"></i><span data-i18n="undo">Undo</span></button>
+          <div class="throw-slots" id="party-slots">
+            <div class="throw-slot" id="pslot-0">—</div>
+            <div class="throw-slot" id="pslot-1">—</div>
+            <div class="throw-slot" id="pslot-2">—</div>
+          </div>
         </div>
         <div class="bust-label" id="party-bust-label" style="display:none"></div>
       </div>

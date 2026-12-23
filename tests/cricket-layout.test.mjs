@@ -211,7 +211,9 @@ await turn("T20", "17", "Miss");
 await click("D16");
 await checkMarks("portrait", { 20: [3, 3], 19: [1, 0], 18: [2, 0], 17: [0, 1], 16: [2, 0] }, [0, 0]);
 l = await layout();
-check(!l.panelShown && l.table.b <= l.wrap.t + 0.5, "portrait: table above the board, side panel hidden");
+// Since 2026-12-23 the panel holds only the darts row with Undo below the board in portrait.
+check(l.table.b <= l.wrap.t + 0.5 && l.panel.t >= l.wrap.b - 0.5 && inside(l.slots, l), "portrait: table above the board, darts row below it");
+check(await page.evaluate(() => !document.getElementById("cr-next").offsetParent && !document.getElementById("cr-legend").offsetParent), "portrait: no next button / legend");
 check(l.board.h > 0 && l.board.b <= l.vh + 0.5 && l.pageScrollX <= 0 && l.tableScrollX <= 0, "portrait: board renders, no horizontal scroll");
 await shot("portrait-834x1194");
 

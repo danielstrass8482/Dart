@@ -392,7 +392,7 @@ async function testLayout(browser) {
           checkout: land ? q("#lp-checkout") : q("#x01-checkout-row"),
           checkoutText: (land ? document.getElementById("lp-checkout") : document.getElementById("x01-checkout-row"))?.innerText.replace(/\s+/g, " "),
           bouncer: land ? q("#lp-bouncer") : q("#bottom-bouncer"),
-          undo: q("#x01-undo"), back: q("#x01-back"),
+          undo: land ? q("#x01-undo") : q("#bottom-undo"), back: q("#x01-back"),
           hScroll: document.documentElement.scrollWidth > window.innerWidth,
           rotateOverlay: getComputedStyle(document.getElementById("rotate-overlay")).display,
           vw: window.innerWidth, vh: window.innerHeight,
