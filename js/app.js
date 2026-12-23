@@ -315,7 +315,7 @@ const undoX01=()=>{
   redrawAllHits(state.boardSVG,state.x01.historicThrows[state.x01.current],state.x01.throws);
   renderX01();
   afterUndoAnnouncements();
-  cameraAfterUndo(camBefore);
+  try{ cameraAfterUndo(camBefore); }catch(e){ console.warn("camera undo:", e); }
 };
 document.getElementById("x01-undo").addEventListener("click", undoX01);
 document.getElementById("bottom-undo").addEventListener("click", undoX01);

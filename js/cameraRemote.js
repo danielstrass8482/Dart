@@ -142,27 +142,56 @@ function show(step) {
   drawOverlay();
 }
 function showBanner(text) { banner.textContent = text || ""; banner.hidden = !text; }
-function stageToImage(e) {
-  const r = overlay.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / r.width * S.W, y: (e.clientY - r.top) / r.height * S.H };
+/** Where the picture really is inside the live view right now (CSS px, object-fit: contain) — never cached. */
+function pictureBox() {
+  const r = overlay.getBoundingClientRect(), k = Math.min(r.width / S.W, r.height / S.H);
+  return { r, k, x: (r.width - S.W * k) / 2, y: (r.height - S.H * k) / 2 };
 }
+function stageToImage(e) {
+  const b = pictureBox(), clamp = (v, max) => Math.min(max, Math.max(0, v));
+  return { x: clamp((e.clientX - b.r.left - b.x) / b.k, S.W), y: clamp((e.clientY - b.r.top - b.y) / b.k, S.H) };
+}
+/** Sizes the live view from the space that is there (not from its own last size). Not under a finger: caught up in endDrag. */
 function fitStage() {
-  if (!S.W) return;
-  stage.style.aspectRatio = `${S.W} / ${S.H}`;
-  const r = stage.getBoundingClientRect();
-  // keep the aspect ratio inside the height cap
-  const maxH = window.innerHeight * 0.62;
-  stage.style.width = r.width / (S.W / S.H) > maxH ? `${maxH * S.W / S.H}px` : "100%";
-  const dpr = Math.min(2, window.devicePixelRatio || 1), rr = stage.getBoundingClientRect();
-  overlay.width = Math.round(rr.width * dpr); overlay.height = Math.round(rr.height * dpr);
+  if (!S.W || S.drag >= 0) return;
+  const cs = getComputedStyle(stage.parentElement);
+  const maxW = stage.parentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), maxH = window.innerHeight * 0.62;
+  const k = Math.min(maxW / S.W, maxH / S.H);
+  stage.style.width = `${S.W * k}px`; stage.style.height = `${S.H * k}px`;
   drawOverlay();
 }
+/**
+ * Takes over the size of the frames the camera delivers now. The phone may
+ * change it at any time (turned, lens, zoom). Same shape while calibrating →
+ * points are scaled; other shape → points / calibration are void.
+ * Returns true if the size had changed.
+ */
+function syncFrame() {
+  const W = video.videoWidth, H = video.videoHeight;
+  if (!W || (W === S.W && H === S.H)) return false;
+  const k = W / S.W, same = Math.abs(H / S.H / k - 1) < 0.01;
+  S.W = W; S.H = H; showCamInfo();
+  if (S.step === "calib" && same) { S.taps = S.taps.map((p) => ({ x: p.x * k, y: p.y * k })); cancelDrag(); fitStage(); renderCalib(); }
+  else pictureTurned();
+  return true;
+}
+/** The picture no longer matches the points: set them again (calibration, check, test) or pause (play). */
+function pictureTurned() {
+  cancelDrag(); fitStage();
+  if (S.step === "calib") { if (!S.switching) lensChanged("cam_gedreht"); }
+  else if (S.step === "check" || S.step === "test") { checkRun++; startCalibration(); $("cam-lens-note").textContent = t("cam_gedreht"); }
+  else if (S.step === "play" && !S.paused) { S.paused = "moved"; sendEvent({ type: "paused", reason: "moved", id: `${S.calibN}-p${Date.now() % 1e7}` }); sendState(); renderPlay(); }
+}
 function drawOverlay(marker = S.lastDart) {
-  const g = overlay.getContext("2d");
-  g.clearRect(0, 0, overlay.width, overlay.height);
   if (!S.W) return;
-  const k = overlay.width / S.W;
-  g.save(); g.scale(k, k);
+  const box = pictureBox(), dpr = Math.min(3, window.devicePixelRatio || 1);
+  const cw = Math.round(box.r.width * dpr), ch = Math.round(box.r.height * dpr);
+  if (!cw || !ch) return;
+  if (overlay.width !== cw || overlay.height !== ch) { overlay.width = cw; overlay.height = ch; }
+  const g = overlay.getContext("2d"), k = box.k; // CSS px per image px
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, cw, ch);
+  g.save(); g.setTransform(cw / box.r.width * k, 0, 0, ch / box.r.height * k, box.x * dpr, box.y * dpr);
   const lw = 1.5 / k;
   const c = S.step === "calib" ? (S.taps.length >= 4 ? calibrate(S.taps, S.W, S.H) : null) : S.calib;
   if (c) {
@@ -234,8 +263,9 @@ function renderLens() {
   if (z) { Object.assign($("cam-zoom"), { min: z.min, max: z.max, step: z.step }); $("cam-zoom").value = S.zoom ?? z.value; $("cam-zoom-val").textContent = `${(+$("cam-zoom").value).toFixed(1)}×`; }
   $("cam-lens-row").hidden = S.cameras.length < 2 && !z;
 }
-function lensChanged() {
-  if (S.taps.length) $("cam-lens-note").textContent = t("cam_lens_neu");
+function lensChanged(note = "cam_lens_neu") {
+  if (S.taps.length) $("cam-lens-note").textContent = t(note);
+  cancelDrag();
   S.taps = []; renderCalib();
 }
 /** One camera change at a time; points cannot be set meanwhile. */
@@ -244,7 +274,7 @@ async function whileSwitching(fn) {
   S.switching = true; lensChanged();
   try { await fn(); }
   catch (e) { console.warn("camera switch:", e?.name, e?.message); showBanner(t("kamera_fehler") + (e?.message || "")); }
-  S.switching = false; S.taps = [];
+  S.switching = false; S.taps = []; syncFrame();
   saveLens({ deviceId: S.lens?.deviceId || null, label: S.lens?.label || "", zoom: S.zoom });
   fitStage(); renderLens(); renderCalib(); sendState();
 }
@@ -254,11 +284,10 @@ $("cam-lens").addEventListener("click", (e) => {
 });
 $("cam-zoom").addEventListener("input", () => { $("cam-zoom-val").textContent = `${(+$("cam-zoom").value).toFixed(1)}×`; });
 $("cam-zoom").addEventListener("change", () => whileSwitching(async () => { S.zoom = (await applyZoom(track(), +$("cam-zoom").value)) ?? S.zoom; }));
-// phone turned while calibrating: new frame size, points start again
-video.addEventListener("resize", () => {
-  if (S.step !== "calib" || S.switching || !video.videoWidth || (video.videoWidth === S.W && video.videoHeight === S.H)) return;
-  S.W = video.videoWidth; S.H = video.videoHeight; showCamInfo(); fitStage(); lensChanged();
-});
+// other frame size (phone turned, lens, zoom); while switching: caught up at the end of whileSwitching
+video.addEventListener("resize", () => { if (S.step !== "start" && !S.switching) syncFrame(); });
+// turned by 180° (or a browser that keeps the frame size): same size, other picture
+screen.orientation?.addEventListener?.("change", () => { if (S.step !== "start" && !S.switching && !syncFrame()) pictureTurned(); });
 
 async function startCamera() {
   $("btn-cam-start").disabled = true;
@@ -302,37 +331,44 @@ function renderCalib() {
   $("cam-board-px").classList.toggle("cam-warn", !!px && px.short < CAM_CONFIG.setup.shortYellowPx);
   drawOverlay();
 }
-/** 4× magnifier above the finger while a calibration point is placed/dragged. */
-function showLoupe(p) {
-  if (!p) { loupe.hidden = true; return; }
-  const r = overlay.getBoundingClientRect(), k = r.width / S.W, z = 4;
-  loupe.hidden = false;
-  const lx = p.x * k, ly = p.y * k;
+/**
+ * While the finger is down: 4× magnifier around the stored point and a
+ * crosshair at the raw finger position. The crosshair does not use the image
+ * mapping, so any mapping error shows at once as dot ≠ crosshair.
+ */
+const cross = $("cam-cross");
+function showFinger(e, p) {
+  const { r, k, x, y } = pictureBox(), z = 4, half = 70 / (z * k); // image px shown left/right of the point
+  cross.hidden = loupe.hidden = false;
+  cross.style.left = `${e.clientX - r.left}px`; cross.style.top = `${e.clientY - r.top}px`;
+  const lx = x + p.x * k, ly = y + p.y * k;
   loupe.style.left = `${Math.min(r.width - 140, Math.max(0, lx - 70))}px`;
   loupe.style.top = `${ly > 170 ? ly - 160 : ly + 30}px`;
-  const g = loupe.getContext("2d"), half = 70 / (z * k); // image px shown left/right of the point
+  const g = loupe.getContext("2d");
   g.clearRect(0, 0, 140, 140);
   g.drawImage(video, p.x - half, p.y - half, 2 * half, 2 * half, 0, 0, 140, 140);
   g.strokeStyle = "#ff3b3b"; g.lineWidth = 1;
   g.beginPath(); g.moveTo(70, 0); g.lineTo(70, 140); g.moveTo(0, 70); g.lineTo(140, 70); g.stroke();
 }
+function cancelDrag() { S.drag = -1; S.dragId = null; cross.hidden = loupe.hidden = true; }
 overlay.addEventListener("pointerdown", (e) => {
   if (S.step !== "calib" || S.switching) return;
   e.preventDefault();
+  if (S.drag >= 0) return; // second finger
+  syncFrame();
   overlay.setPointerCapture?.(e.pointerId);
-  const p = stageToImage(e), k = overlay.getBoundingClientRect().width / S.W;
+  const p = stageToImage(e), { k } = pictureBox();
   S.drag = S.taps.findIndex((q) => Math.hypot(q.x - p.x, q.y - p.y) * k < 28);
-  if (S.drag < 0 && S.taps.length < 5) { S.taps.push(p); S.drag = S.taps.length - 1; }
-  if (S.drag >= 0) { S.dragOff = { x: S.taps[S.drag].x - p.x, y: S.taps[S.drag].y - p.y }; showLoupe(S.taps[S.drag]); }
+  if (S.drag < 0 && S.taps.length < 5) S.drag = S.taps.push(p) - 1;
+  if (S.drag >= 0) { S.dragId = e.pointerId; S.taps[S.drag] = p; showFinger(e, p); }
   renderCalib();
 });
 overlay.addEventListener("pointermove", (e) => {
-  if (S.step !== "calib" || S.drag < 0) return;
-  const p = stageToImage(e);
-  S.taps[S.drag] = { x: p.x + S.dragOff.x, y: p.y + S.dragOff.y };
-  showLoupe(S.taps[S.drag]); renderCalib();
+  if (S.step !== "calib" || S.drag < 0 || e.pointerId !== S.dragId) return;
+  const p = S.taps[S.drag] = stageToImage(e);
+  showFinger(e, p); renderCalib();
 });
-const endDrag = () => { if (S.drag >= 0) { S.drag = -1; showLoupe(null); renderCalib(); } };
+const endDrag = (e) => { if (S.drag >= 0 && e.pointerId === S.dragId) { cancelDrag(); fitStage(); renderCalib(); } };
 overlay.addEventListener("pointerup", endDrag);
 overlay.addEventListener("pointercancel", endDrag);
 $("btn-calib-reset").addEventListener("click", () => { S.taps = []; renderCalib(); });
@@ -372,6 +408,7 @@ function grabFull() {
 // ── Step 3: setup check ───────────────────────────────────────────────────────
 let checkRun = 0;
 async function runCheck() {
+  if (staleCalib()) return;
   const run = ++checkRun;
   show("check");
   S.check = null; S.checkOk = false;
@@ -457,7 +494,14 @@ testSvg.addEventListener("pointerup", (e) => {
 });
 
 // ── Step 4: play ──────────────────────────────────────────────────────────────
+/** Frame size changed since the calibration (phone turned while playing): only a new calibration helps. */
+function staleCalib() {
+  if (S.calib?.frameW === S.W && S.calib.frameH === S.H) return false;
+  startCalibration(); $("cam-lens-note").textContent = t("cam_gedreht");
+  return true;
+}
 function startPlay() {
+  if (staleCalib()) return;
   S.detector.setEmptyCrop(grabCrop(), performance.now());
   S.paused = null; showBanner("");
   show("play");
@@ -509,12 +553,9 @@ function loop() {
   step();
 }
 function tick(now) {
+  if (S.step !== "start" && !S.switching && syncFrame()) return;
   if (!S.detector || !["play", "test", "check"].includes(S.step) || !video.videoWidth) return;
-  if (video.videoWidth !== S.W || video.videoHeight !== S.H) { // phone rotated
-    S.W = video.videoWidth; S.H = video.videoHeight; fitStage();
-    if (!S.paused) { S.paused = "moved"; sendEvent({ type: "paused", reason: "moved", id: `${S.calibN}-p${Date.now() % 1e7}` }); sendState(); renderPlay(); }
-    return;
-  }
+  if (S.calib.frameW !== S.W || S.calib.frameH !== S.H) return; // paused until recalibrated
   if (S.step === "check") { S.detector.processCrop(grabCrop(), now); return; }
   for (const ev of S.detector.processCrop(grabCrop(), now)) handleDetectorEvent(ev);
 }
@@ -546,7 +587,7 @@ function handleDetectorEvent(ev) {
 }
 setInterval(() => { if (S.step === "play" && S.connected) sendState(); }, 30000);
 window.addEventListener("resize", fitStage);
-video.addEventListener("loadedmetadata", fitStage);
+if (window.ResizeObserver) new ResizeObserver(fitStage).observe($("cam-remote")); // width change without a window resize
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 renderHints();

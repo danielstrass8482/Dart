@@ -68,9 +68,9 @@ async function stopSession() {
   const code = C.code, temps = [...C.tempIds].map((id) => tempImageDocId(code, id));
   C.code = null; C.data = null; C.fifo = []; C.on = false; C.tempIds.clear();
   setPending(null);
+  renderDialog(); renderToggle(); // at once: the writes below may wait for the network
   await C.writes.catch(() => {});
   window.dartDB?.deleteCameraSession(code, temps).catch(() => {});
-  renderDialog(); renderToggle();
 }
 function setOn(on) {
   C.on = on;
@@ -91,7 +91,7 @@ function onSession(data) {
 function handleEvent(ev) {
   if (ev.imgId) C.tempIds.add(ev.imgId);
   if (ev.type === "dart") {
-    if (!usable()) { discardImage(ev.imgId); return; }
+    if (!usable() || !Number.isFinite(ev.svgX) || !Number.isFinite(ev.svgY) || !ev.label) { discardImage(ev.imgId); return; }
     if (C.late && Date.now() < C.late.until) { // entered by hand a moment before the suggestion came
       const s = C.late; C.late = null; clearTimeout(s.timer);
       finishSample({ ...s, ev, imgId: ev.imgId, beforeId: ev.beforeId });
@@ -137,7 +137,7 @@ function setPending(ev) {
       $("cam-suggest-label").textContent = t("cam_pause_" + paused());
       $("cam-suggest-conf").textContent = "";
       $("cam-ok").hidden = true; $("cam-x").hidden = true;
-    } else box.hidden = true;
+    } else { box.hidden = true; box.classList.remove("paused"); }
   }
   if (changed && inX01()) renderX01();
 }
@@ -314,5 +314,6 @@ export function initCamera() {
   $("btn-cam-onoff")?.addEventListener("click", () => { setOn(!C.on); if (C.on) closeDialog(); });
   $("btn-cam-disconnect")?.addEventListener("click", stopSession);
   $("btn-cam-close")?.addEventListener("click", closeDialog);
+  $("cam-backdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeDialog(); }); // the open dialog covers the board
   renderToggle();
 }

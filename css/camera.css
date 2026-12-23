@@ -2,12 +2,12 @@
 
 /* ── Phone page ─────────────────────────────────────────────────── */
 /* (html/body scrolling for the phone page is set in camera.html itself) */
-#cam-remote { max-width: 760px; margin: 0 auto; padding: 10px 12px 24px; color: var(--dart-text, #eee); font-family: 'Manrope', sans-serif; }
+#cam-remote { max-width: 760px; margin: 0 auto; padding: 10px 12px 24px; touch-action: pan-x pan-y; color: var(--dart-text, #eee); font-family: 'Manrope', sans-serif; }
 .cam-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .cam-title { font-size: 16px; font-weight: 800; letter-spacing: .06em; color: var(--dart-gold, #D4AF37); }
 .cam-info { font-size: 12px; color: var(--dart-text-sec, #aaa); }
 .cam-step { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
-.cam-step[hidden], .cam-stage[hidden], #cam-loupe[hidden], .cam-banner[hidden] { display: none; }
+.cam-step[hidden], .cam-stage[hidden], #cam-loupe[hidden], #cam-cross[hidden], .cam-banner[hidden] { display: none; }
 .cam-hints { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
 .cam-pics { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .cam-pos { margin: 0; padding: 8px; border-radius: 10px; background: #111114; border: 1px solid rgba(255,255,255,.1); }
@@ -29,9 +29,15 @@
 .cam-btn { min-height: 48px; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: #18181c; color: inherit; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
 .cam-btn-gold { background: var(--dart-gold, #D4AF37); color: #000; border-color: transparent; }
 .cam-btn:disabled { opacity: .45; }
-.cam-stage { position: relative; width: 100%; max-height: 62svh; margin: 0 auto; background: #000; border-radius: 8px; overflow: hidden; touch-action: none; }
+.cam-stage { position: relative; margin: 0 auto; background: #000; border-radius: 8px; overflow: hidden; touch-action: none; }
 .cam-stage video, .cam-stage #cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.cam-stage video { object-fit: fill; }
+.cam-stage video { object-fit: contain; }
+.cam-stage #cam-overlay { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* crosshair at the raw finger position (self-check: the point must sit in its centre) */
+#cam-cross { position: absolute; width: 0; height: 0; pointer-events: none; }
+#cam-cross::before, #cam-cross::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
+#cam-cross::before { left: -60px; top: -.5px; width: 120px; height: 1px; }
+#cam-cross::after { top: -60px; left: -.5px; width: 1px; height: 120px; }
 #cam-loupe { position: absolute; width: 140px; height: 140px; border-radius: 50%; border: 2px solid var(--dart-gold, #D4AF37); pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,.6); }
 .cam-banner { position: absolute; left: 0; right: 0; top: 0; padding: 10px; background: rgba(200,40,40,.92); color: #fff; font-weight: 800; font-size: 15px; text-align: center; }
 .cam-calib-row { display: flex; gap: 12px; align-items: flex-start; }
@@ -62,6 +68,19 @@
 .cam-suggest .cam-ok { min-width: 110px; min-height: 60px; border: 0; border-radius: 12px; background: #4fd1c5; color: #000; font: 900 24px 'Manrope', sans-serif; cursor: pointer; }
 .cam-suggest .cam-x { min-width: 48px; min-height: 60px; border: 1px solid rgba(255,255,255,.2); border-radius: 12px; background: #222; color: #fff; font: 800 20px 'Manrope', sans-serif; cursor: pointer; }
 .cam-suggest.paused { border-color: #e74c3c; font-size: 15px; }
+/* smaller screens: the panel would cover fields → spread over the board corners (free next to the ring), only the buttons take taps */
+@media (max-width: 1179px), (max-height: 819px) {
+  .cam-suggest:not([hidden]) { inset: 0; display: block; padding: 0; border: 0; background: none; pointer-events: none; }
+  .cam-suggest > span { position: absolute; left: 6px; top: 6px; max-width: 30%; padding: 5px 8px; border-radius: 10px; background: rgba(8,8,10,.8); border: 2px solid #4fd1c5; font-size: 16px; white-space: normal; }
+  .cam-suggest.paused > span { border-color: #e74c3c; font-size: 12px; }
+  .cam-suggest .cam-ok, .cam-suggest .cam-x { position: absolute; bottom: 6px; pointer-events: auto; }
+  .cam-suggest .cam-ok { left: 6px; }
+  .cam-suggest .cam-x { right: 6px; }
+}
+@media (max-height: 559px), (max-width: 559px) {
+  .cam-suggest .cam-ok { min-width: 56px; min-height: 48px; font-size: 20px; }
+  .cam-suggest .cam-x { min-height: 48px; }
+}
 .lp-slot.cam-pending, .bottom-slot.cam-pending { color: #4fd1c5; font-style: italic; outline: 2px dashed #4fd1c5; outline-offset: -3px; }
 .cam-dialog-backdrop { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; }
 .cam-dialog-backdrop.visible { display: flex; }
