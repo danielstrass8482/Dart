@@ -6,6 +6,8 @@
  *    right marks, slot text, segment flash and a marker at the tap position
  *  - 1, 2, 3 markers after 3 taps; earlier visits come back with the player (as X01)
  *  - dots pulse when hit, points on closed-vs-open, dead number
+ *  - points only for this dart's marks beyond 3 (3 × T20 = 0+60+60); undo takes back exactly those
+ *  - win check: all closed but behind = no win; undo of the winning dart re-opens the leg
  *  - undo dart by dart: marker, dot, points, across the change of player and the button
  *  - the saved leg contains the hit positions; the next leg starts empty; a win by
  *    player 1 with dart 3 does not advance the finished leg
@@ -182,6 +184,70 @@ async function suite(touch) {
   await undo();
   s = await snap();
   eq([s.shownPoints, s.dots[20], s.dead], [[0, 0, 0, 0], [3, 0, 0, 0], []], "undo removes the points");
+
+  // ── points: only this dart's marks beyond 3; undo step by step ──
+  /** Throws darts in the first visit of leg 1, checks points/marks after each, then undoes them one by one. */
+  const pointsVisit = async (msg, darts, want, before = {}) => {
+    await start(2);
+    await page.evaluate((b) => { for (const [pi, n, m] of b.marks || []) __S.cr.marks[pi][n] = m; __C.renderCricket(); }, before);
+    const state = async () => { const x = await snap(); return [x.shownPoints, x.points, x.marks, x.dots, x.throws, x.slots]; };
+    const seen = [await state()], pts = [];
+    for (const [i, l] of darts.entries()) {
+      await tap(l, i);
+      seen.push(await state());
+      pts.push(seen[i + 1][1][0] - seen[i][1][0]);
+    }
+    eq([pts, (await snap()).shownPoints], [want, [want.reduce((a, b) => a + b, 0), 0]], `${msg}: +${want.join(" +")}`);
+    const wrong = [];
+    for (let i = darts.length - 1; i >= 0; i--) { await undo(); if (JSON.stringify(await state()) !== JSON.stringify(seen[i])) wrong.push(i + 1); }
+    s = await snap();
+    eq([wrong, s.current, s.round, s.undo], [[], 0, 1, false], `${msg}: undo of each dart restores marks, points and slots, back to dart 1 of the first visit`);
+  };
+  await pointsVisit("T20 T20 T20", ["T20", "T20", "T20"], [0, 60, 60]);
+  await pointsVisit("T20 on 2 marks", ["D20", "T20"], [0, 40]);
+  await pointsVisit("T20 on 1 mark", ["20", "T20", "20"], [0, 20, 20]);
+  await pointsVisit("bull 2+2+1", ["Bull", "Bull", "Bull 25"], [0, 25, 25]);
+  await pointsVisit("opponent has closed 20", ["T20", "T20", "T20"], [0, 0, 0], { marks: [[1, 20, 3]] });
+
+  // S20 × 5 over two visits, undone across the change of player
+  await start(2);
+  const five = [];
+  for (let i = 0; i < 5; i++) {
+    if (i === 3) { await turnOf(1); await tap("Miss"); await page.click("#cr-next"); }
+    await tap("20", i % 3);
+    five.push((await snap()).points[0]);
+  }
+  eq(five, [0, 0, 0, 20, 40], "S20 × 5: +0 +0 +0 +20 +20");
+  await undo();
+  eq((await snap()).points, [20, 0], "undo of the 5th S20: −20");
+  await undo();
+  s = await snap();
+  eq([s.points, s.marks[0][20]], [[0, 0], 3], "undo of the 4th S20: 0 points, still closed");
+
+  // ── win check: points decide, undo of the winning dart ──────────
+  await start(2, { totalLegs: 3, legsToWin: 2, currentLeg: 1, legWins: [0, 0], legStatsHistory: [] });
+  for (const l of ["T20", "T19", "T18"]) await tap(l);
+  await turnOf(1);
+  for (const l of ["T17", "T17", "Miss"]) await tap(l);
+  await turnOf(0);
+  for (const l of ["T17", "T16", "T15"]) await tap(l);
+  await turnOf(1);
+  await tap("Miss"); await page.click("#cr-next");
+  await tap("Bull"); await tap("Bull 25");
+  const win = () => page.evaluate(() => [__S.cr.winner, __S.cr.points, __S.cfg.legWins, __S.cfg.legStatsHistory.length]);
+  eq(await win(), [null, [0, 51], [0, 0], 0], "all closed but 0:51 behind: not won");
+  await tap("T20");
+  eq(await win(), [0, [60, 51], [1, 0], 1], "T20 → 60:51: won");
+  // The leg overlay covers the button, so the handler is called directly.
+  await page.evaluate(() => { __C.undoCricket(); document.getElementById("leg-overlay").classList.remove("visible"); });
+  eq(await win(), [null, [0, 51], [0, 0], 0], "undo of the winning dart: leg open again, no leg win");
+  await tap("D20");
+  eq(await win(), [null, [40, 51], [0, 0], 0], "D20 instead → 40:51: not won");
+  await turnOf(1);
+  await tap("Miss"); await page.click("#cr-next");
+  await tap("20");
+  eq(await win(), [0, [60, 51], [1, 0], 1], "next visit 20 → 60:51: won");
+  await page.evaluate(() => document.getElementById("leg-overlay").classList.remove("visible"));
 
   // ── saved leg, win by player 1 with dart 3, second leg ──────────
   await start(2, { totalLegs: 3, legsToWin: 2, currentLeg: 1, legWins: [0, 0], legStatsHistory: [] });

@@ -320,7 +320,7 @@ service cloud.firestore {
 - Docs: jedes Leg eigenes `dart_games`-Doc mit `matchId`/`legNumber`/`setNumber:null` (nur additiv); alte Cricket-Docs ohne matchId = Match mit 1 Leg
 - MPR = `cricketAvgMarks` = Ø zum Schließen getroffene Marks je abgeschlossener Aufnahme (Punkte-Treffer und Sieg-Aufnahme zählen nicht). Seit 2026-12-21 pro Dart gezählt (`mk`), vorher Unterzählung bei mehrfach getroffener Zahl in einer Aufnahme (alte Docs unverändert)
 - Match-Overlay: TOTAL/LEG n (MPR, Pkt., Legs, Runden, Dauer) + LEG-TABELLE; Statistik-Tab `#cr-leg-stats`: Verlauf (MPR pro Leg aller Legs ohne 0, Runden pro gewonnenem Leg, beste/Ø/Ø letzte 10) + Cricket-Match-Liste
-- Bekannt (offen, Spielregel): Punkte auf eine selbst geschlossene Zahl = `(Marks gesamt − 3) × Zahl` statt Marks dieses Darts → 3. T20 auf geschlossene 20 = 120 statt 60
+- **Punkte (seit 2026-12-24):** ein Dart auf eine selbst geschlossene Zahl zählt nur seine eigenen Marks über 3 (`newMark − max(curMark, 3)`), solange ein Gegner sie offen hat: 3× T20 ab 0 = 0+60+60 = 120 (vorher alle Marks über 3 → 180). Alte Docs nicht umgerechnet. Test: `npm test -- --only=cricket-input`
 - Test: `npm test -- --only=cricket-legs` (`SHOTS=<dir>`)
 
 ### Darts pro Leg (seit 2026-11-22)

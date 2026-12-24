@@ -241,9 +241,10 @@ function processCricketHit(hit, svgX, svgY){
       cr.closedOrder[pi].push(num);
     }
 
-    const overflow=Math.max(0,newMark-3);
+    // Only this dart's marks beyond 3 score (3 × T20 from 0 = 0+60+60), not all marks so far.
+    const extra=newMark-Math.max(curMark,3);
     const closedByOthers=state.cfg.players.every((_,i)=>i===pi||cr.marks[i][num]>=3);
-    dart.pts=overflow>0&&!closedByOthers?overflow*num:0;
+    dart.pts=extra>0&&!closedByOthers?extra*num:0;
     cr.points[pi]+=dart.pts;
     fresh={pi,num,from:curMark,pts:dart.pts};
 
